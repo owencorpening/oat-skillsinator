@@ -66,7 +66,13 @@ test('every contributed command is registered, and every menu names a real comma
     ...Object.values(pkg.contributes.menus).flat().map(m => m.command),
     ...pkg.contributes.keybindings.map(k => k.command)
   ];
-  for (const c of used) assert.ok(declared.includes(c), c + ' is not declared');
+  const submenus = (pkg.contributes.submenus || []).map(s => s.id);
+  for (const item of Object.values(pkg.contributes.menus).flat()) {
+    if (item.submenu) assert.ok(submenus.includes(item.submenu), item.submenu + ' is not a declared submenu');
+  }
+  for (const c of used.filter(Boolean)) assert.ok(declared.includes(c), c + ' is not declared');
+  // Every declared submenu is used as a menu.
+  for (const s of submenus) assert.ok(pkg.contributes.menus[s], s + ' has no items');
 });
 
 test('the tree groups skills by scope, then by source, and skips the trash', () => {
@@ -139,14 +145,21 @@ test('find, review and install: nothing installs until the user says Install', a
   qp.value = 'grill';
   qp.handlers.value('grill');
   await wait(400);
-  assert.strictEqual(qp.items.length, 1);
-  assert.match(qp.items[0].detail, /400 installs/);
-  assert.match(qp.items[0].detail, /Few installs/);
+  // First a "show in the Skills view" entry, a separator, then the result.
+  assert.strictEqual(qp.items.length, 3);
+  assert.match(qp.items[0].label, /Show 1 result in the Skills view/);
+  const hit = qp.items[2];
+  assert.match(hit.detail, /400 installs/);
+  assert.match(hit.detail, /Few installs/);
 
-  qp.selectedItems = [qp.items[0]];
+  qp.selectedItems = [hit];
   qp.handlers.accept();
   await wait(20);
   assert.strictEqual(calls[0].cmd, 'git');
+  // Picking a result also switches the list to the search results.
+  assert.strictEqual(state.treeView.title, 'Search Results');
+  assert.strictEqual(state.treeView.description, '“grill”');
+  assert.ok(state.executed.some(c => c[0] === 'setContext' && c[1] === 'skillsinator.mode' && c[2] === 'search'));
   let s = lastPosted();
   assert.strictEqual(s.phase, 'ready');
   assert.deepStrictEqual(s.review.codeFiles, ['run.sh']);
@@ -180,4 +193,38 @@ test('find, review and install: nothing installs until the user says Install', a
   assert.strictEqual(fs.readdirSync(reviews).length, 1);
   panel.dispose();
   assert.strictEqual(fs.readdirSync(reviews).length, 0);
+});
+
+test('the list switches between Installed and Search Results; clicking a result opens Details', async () => {
+  const provider = state.treeView.provider;
+  state.commands['skillsinator.showInstalled']();
+  assert.strictEqual(state.treeView.title, 'Installed');
+  assert.strictEqual(state.treeView.description, undefined);
+  assert.deepStrictEqual(provider.getChildren().map(g => g.kind), ['group', 'group']);
+
+  state.commands['skillsinator.showSearch']();
+  assert.strictEqual(state.treeView.title, 'Search Results');
+  const results = provider.getChildren();
+  assert.deepStrictEqual(results.map(r => r.kind), ['result']);
+  const item = provider.getTreeItem(results[0]);
+  assert.strictEqual(item.label, 'grilling');
+  assert.match(item.description, /mattpocock\/skills/);
+  // Installed by the previous test, so it shows a check.
+  assert.strictEqual(item.iconPath.id, 'check');
+  assert.strictEqual(item.command.command, 'skillsinator.openResult');
+
+  const before = state.panels.length;
+  state.commands[item.command.command](...item.command.arguments);
+  await wait(20);
+  assert.strictEqual(state.panels.length, before + 1);
+  assert.strictEqual(state.panels[state.panels.length - 1].title, 'Skill: grilling');
+
+  state.commands['skillsinator.openOnSkillsSh'](results[0]);
+  assert.strictEqual(state.external.pop(), 'https://skills.sh/mattpocock/skills/grilling');
+
+  // The menu greys out the mode you're already in.
+  const cmds = Object.fromEntries(pkg.contributes.commands.map(c => [c.command, c]));
+  assert.strictEqual(cmds['skillsinator.showInstalled'].enablement, 'skillsinator.mode != installed');
+  assert.strictEqual(cmds['skillsinator.showSearch'].enablement, 'skillsinator.mode != search');
+  assert.deepStrictEqual(pkg.contributes.menus['skillsinator.show'].map(m => m.command), ['skillsinator.showInstalled', 'skillsinator.showSearch']);
 });

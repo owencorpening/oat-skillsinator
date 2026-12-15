@@ -2,6 +2,7 @@
 // this project), then by where they came from.
 
 const vscode = require('vscode');
+const { formatInstalls } = require('./search');
 
 const GROUPS = {
   user: { label: 'All projects', tooltip: 'User skills, in every project' },
@@ -29,11 +30,30 @@ class SkillsTree {
     this.emitter = new vscode.EventEmitter();
     this.onDidChangeTreeData = this.emitter.event;
     this.state = { skills: [], hasProject: false };
+    // 'installed' or 'search': which list the view shows.
+    this.mode = 'installed';
+    this.query = '';
+    this.results = [];
   }
 
   refresh() {
     this.state = this.load();
     this.emitter.fire();
+  }
+
+  setMode(mode) {
+    this.mode = mode;
+    this.emitter.fire();
+  }
+
+  setResults(query, results) {
+    this.query = query;
+    this.results = results;
+    if (this.mode === 'search') this.emitter.fire();
+  }
+
+  isInstalled(name) {
+    return this.state.skills.some(s => s.name === name);
   }
 
   get skills() {
@@ -45,6 +65,10 @@ class SkillsTree {
   }
 
   getChildren(element) {
+    if (!element && this.mode === 'search') {
+      // No results yet: return nothing, so the search welcome shows.
+      return this.results.map(result => ({ kind: 'result', result }));
+    }
     if (!element) {
       // Nothing installed anywhere: return no items, so the welcome view shows.
       if (!this.state.skills.length && !this.state.hasProject) return [];
@@ -71,6 +95,7 @@ class SkillsTree {
   }
 
   getTreeItem(element) {
+    if (element.kind === 'result') return this.resultItem(element.result);
     if (element.kind === 'group') {
       const count = this.state.skills.filter(s => s.scope === element.scope).length;
       const item = new vscode.TreeItem(GROUPS[element.scope].label, vscode.TreeItemCollapsibleState.Expanded);
@@ -121,5 +146,26 @@ class SkillsTree {
     return item;
   }
 }
+
+// SkillsTree.resultItem: one search result. Clicking it opens Details.
+SkillsTree.prototype.resultItem = function (r) {
+  const installed = this.isInstalled(r.name);
+  const item = new vscode.TreeItem(r.name, vscode.TreeItemCollapsibleState.None);
+  item.id = 'result:' + r.source + '/' + r.name;
+  item.description = [r.source, formatInstalls(r.installs)].filter(Boolean).join('  ·  ');
+  item.iconPath = new vscode.ThemeIcon(installed ? 'check' : 'book');
+  const tip = new vscode.MarkdownString('', false);
+  tip.appendMarkdown('**');
+  tip.appendText(r.name);
+  tip.appendMarkdown('**\n\n');
+  tip.appendText('From ' + r.source + (r.installs != null ? ', ' + formatInstalls(r.installs) : ''));
+  tip.appendMarkdown('\n\n');
+  tip.appendText(installed ? 'Installed. Click for details.' : 'Click to review it before installing.');
+  item.tooltip = tip;
+  item.accessibilityInformation = { label: r.name + ' from ' + r.source + (installed ? ', installed' : ''), role: 'treeitem' };
+  item.contextValue = 'result';
+  item.command = { command: 'skillsinator.openResult', title: 'Details', arguments: [{ kind: 'result', result: r }] };
+  return item;
+};
 
 module.exports = { SkillsTree, sourceKey };

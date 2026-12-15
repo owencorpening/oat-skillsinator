@@ -56,7 +56,13 @@
     "viewsWelcome": [
       {
         "view": "skillsinator.installed",
-        "contents": "No Claude Code skills installed yet.\n[Find Skills](command:skillsinator.find)\nSkills are instructions Claude Code loads for particular tasks. Every skill is reviewed before you install it, and nothing installs without your OK."
+        "contents": "No Claude Code skills installed yet.\n[Find Skills](command:skillsinator.find)\nSkills are instructions Claude Code loads for particular tasks. Every skill is reviewed before you install it, and nothing installs without your OK.",
+        "when": "skillsinator.mode != search"
+      },
+      {
+        "view": "skillsinator.installed",
+        "when": "skillsinator.mode == search",
+        "contents": "Search skills.sh for skills by what you want them to do.\n[Find Skills](command:skillsinator.find)\nPick a result to review its files before installing.\n[Back to Installed](command:skillsinator.showInstalled)"
       }
     ],
     "commands": [
@@ -99,10 +105,39 @@
         "command": "skillsinator.showOutput",
         "title": "Show Output",
         "category": "Skills"
+      },
+      {
+        "command": "skillsinator.showInstalled",
+        "title": "Installed",
+        "category": "Skills",
+        "enablement": "skillsinator.mode != installed"
+      },
+      {
+        "command": "skillsinator.showSearch",
+        "title": "Search Results",
+        "category": "Skills",
+        "enablement": "skillsinator.mode != search"
+      },
+      {
+        "command": "skillsinator.openResult",
+        "title": "Details",
+        "category": "Skills",
+        "icon": "$(info)"
+      },
+      {
+        "command": "skillsinator.openOnSkillsSh",
+        "title": "Open on skills.sh",
+        "category": "Skills",
+        "icon": "$(link-external)"
       }
     ],
     "menus": {
       "view/title": [
+        {
+          "submenu": "skillsinator.show",
+          "when": "view == skillsinator.installed",
+          "group": "navigation@0"
+        },
         {
           "command": "skillsinator.find",
           "when": "view == skillsinator.installed",
@@ -110,7 +145,7 @@
         },
         {
           "command": "skillsinator.refresh",
-          "when": "view == skillsinator.installed",
+          "when": "view == skillsinator.installed && skillsinator.mode != search",
           "group": "navigation@2"
         },
         {
@@ -144,6 +179,41 @@
           "command": "skillsinator.remove",
           "when": "view == skillsinator.installed && viewItem == skill",
           "group": "9_remove@1"
+        },
+        {
+          "command": "skillsinator.openResult",
+          "when": "view == skillsinator.installed && viewItem == result",
+          "group": "inline@1"
+        },
+        {
+          "command": "skillsinator.openResult",
+          "when": "view == skillsinator.installed && viewItem == result",
+          "group": "1_open@1"
+        },
+        {
+          "command": "skillsinator.openOnSkillsSh",
+          "when": "view == skillsinator.installed && viewItem == result",
+          "group": "1_open@2"
+        }
+      ],
+      "skillsinator.show": [
+        {
+          "command": "skillsinator.showInstalled",
+          "group": "1_mode@1"
+        },
+        {
+          "command": "skillsinator.showSearch",
+          "group": "1_mode@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "skillsinator.openResult",
+          "when": "false"
+        },
+        {
+          "command": "skillsinator.openOnSkillsSh",
+          "when": "false"
         }
       ]
     },
@@ -153,6 +223,13 @@
         "key": "delete",
         "mac": "cmd+backspace",
         "when": "focusedView == skillsinator.installed && !inputFocus"
+      }
+    ],
+    "submenus": [
+      {
+        "id": "skillsinator.show",
+        "label": "Show",
+        "icon": "$(list-selection)"
       }
     ]
   }

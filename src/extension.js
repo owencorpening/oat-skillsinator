@@ -34,6 +34,15 @@ function activate(context) {
   const view = vscode.window.createTreeView('skillsinator.installed', { treeDataProvider: tree });
   context.subscriptions.push(output, view);
 
+  // ---- Installed or Search Results ---------------------------------------
+  function setMode(mode) {
+    tree.setMode(mode);
+    vscode.commands.executeCommand('setContext', 'skillsinator.mode', mode);
+    view.title = mode === 'search' ? 'Search Results' : 'Installed';
+    view.description = mode === 'search' && tree.query ? '“' + tree.query + '”' : undefined;
+  }
+  setMode('installed');
+
   // ---- Keep the list current -------------------------------------------
   let refreshTimer;
   const refreshSoon = () => {
@@ -364,7 +373,18 @@ function activate(context) {
         try {
           const results = await search(value, { signal: controller.signal });
           if (mine !== seq) return;
-          qp.items = results.length ? results.map(toItem) : note('No skills found', 'Try other words.');
+          tree.setResults(value.trim(), results);
+          if (!results.length) {
+            qp.items = note('No skills found', 'Try other words.');
+          } else {
+            const all = {
+              label: '$(list-flat) Show ' + results.length + ' result' + (results.length === 1 ? '' : 's') + ' in the Skills view',
+              detail: 'Browse them in the side bar; click one for details.',
+              alwaysShow: true,
+              showAll: true
+            };
+            qp.items = [all, { label: 'Skills', kind: vscode.QuickPickItemKind.Separator }, ...results.map(toItem)];
+          }
         } catch (e) {
           if (e.name === 'AbortError' || mine !== seq) return;
           qp.items = note('$(error) Search failed', String(e.message || e) + '. Check your connection and try again.');
@@ -380,18 +400,22 @@ function activate(context) {
     });
     qp.onDidAccept(() => {
       const item = qp.selectedItems[0];
-      if (!item || !item.result) return;
+      if (!item || (!item.result && !item.showAll)) return;
       qp.hide();
-      showRemote(item.result);
+      // Either way the list switches to these results, so they stay at hand.
+      setMode('search');
+      vscode.commands.executeCommand('skillsinator.installed.focus');
+      if (item.result) showRemote(item.result);
     });
     qp.onDidHide(() => {
       clearTimeout(timer);
       if (controller) controller.abort();
       qp.dispose();
     });
-    if (typeof initial === 'string' && initial) {
-      qp.value = initial;
-      run(initial);
+    const start = typeof initial === 'string' && initial ? initial : tree.query;
+    if (start) {
+      qp.value = start;
+      run(start);
     }
     qp.show();
   }
@@ -424,11 +448,22 @@ function activate(context) {
     vscode.commands.registerCommand('skillsinator.details', withSkill(showInstalled)),
     vscode.commands.registerCommand('skillsinator.reveal', withSkill(s => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(s.file)))),
     vscode.commands.registerCommand('skillsinator.remove', withSkill(remove)),
-    vscode.commands.registerCommand('skillsinator.showOutput', () => output.show(true))
+    vscode.commands.registerCommand('skillsinator.showOutput', () => output.show(true)),
+    vscode.commands.registerCommand('skillsinator.showInstalled', () => setMode('installed')),
+    vscode.commands.registerCommand('skillsinator.showSearch', () => {
+      setMode('search');
+      if (!tree.results.length) find();
+    }),
+    vscode.commands.registerCommand('skillsinator.openResult', node => {
+      if (node && node.result) showRemote(node.result);
+    }),
+    vscode.commands.registerCommand('skillsinator.openOnSkillsSh', node => {
+      if (node && node.result) vscode.env.openExternal(vscode.Uri.parse(skillsShUrl(node.result.source, node.result.name)));
+    })
   );
 
   // For tests.
-  return { tree, panel, find, install, remove, showRemote, showInstalled };
+  return { tree, panel, find, install, remove, showRemote, showInstalled, setMode };
 }
 
 function deactivate() {}

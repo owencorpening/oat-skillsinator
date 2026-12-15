@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Skills view switches between **Installed** and **Search Results** from the Show menu in its title bar (the list you're on is greyed out). Find Skills fills Search Results; its first entry shows all results there, and clicking a result opens its Details.
 - Installed skills are grouped by source under each scope: one group per GitHub repo, then skills synced from your Claude account, then skills with no recorded source.
 - Hidden folders such as `.trash` are skipped, so deleted skills no longer show as installed.
 
