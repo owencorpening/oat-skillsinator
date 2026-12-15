@@ -74,6 +74,7 @@ const vscode = {
   },
   RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
   ViewColumn: { Active: -1 },
+  QuickPickItemKind: { Separator: -1, Default: 0 },
   ProgressLocation: { Notification: 15 },
   window: {
     createOutputChannel: () => ({ appendLine() {}, append() {}, show() {}, dispose() {} }),
