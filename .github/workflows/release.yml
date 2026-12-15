@@ -1,0 +1,86 @@
+name: Release
+
+# Runs on a version tag (v0.2.0 and so on), nowhere else. It checks the tag
+# against package.json, runs the tests, builds one .vsix and publishes that
+# same file to the Visual Studio Marketplace and Open VSX.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# One release at a time; a second tag waits rather than racing the first.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Test and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Trusted Publishing: vsce (Marketplace) and, once registered, ovsx
+      # (Open VSX) trade this run's OIDC token for a short-lived publish
+      # credential, so no VSCE_PAT is stored, and OVSX_PAT only for the first
+      # release.
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history, so the private names check reads every commit message.
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Tag matches the version in package.json
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          v="$(node -p "require('./package.json').version")"
+          if [ "$v" != "$tag" ]; then
+            echo "::error file=package.json::version $v does not match tag $GITHUB_REF_NAME"
+            exit 1
+          fi
+      - run: npm test
+      # The release stops here if a private name is in the repo. With the
+      # PRIVATE_NAMES secret unset it says so and goes on.
+      - name: Check for private names
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+        run: |
+          if [ -z "$PRIVATE_NAMES" ]; then
+            echo "::warning::PRIVATE_NAMES secret is not set, so the private names check was skipped."
+          else
+            scripts/check-private-names.sh
+          fi
+      # One .vsix, built once, goes to both stores.
+      - name: Package
+        run: npx --yes @vscode/vsce@4.1.1 package --out skillsinator.vsix
+      # Needs Trusted Publishing set up on the Marketplace for publisher
+      # owencorpening, repository owencorpening/oat-skillsinator, workflow
+      # release.yml.
+      - name: Publish to the Visual Studio Marketplace
+        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath skillsinator.vsix
+      # Open VSX registers a trusted publisher only for an extension that
+      # already has a version, so the first release uses the OVSX_PAT secret.
+      # After it, register the trusted publisher on open-vsx.org
+      # (owencorpening.oat-skillsinator, repository owencorpening/oat-skillsinator,
+      # workflow release.yml) and delete the secret: from then on this step
+      # uses Trusted Publishing. An unset secret arrives as an empty string,
+      # so OVSX_PAT is exported only when it has a value.
+      - name: Publish to Open VSX
+        env:
+          OVSX_TOKEN: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [ -n "$OVSX_TOKEN" ]; then
+            echo "Publishing with the OVSX_PAT secret"
+            OVSX_PAT="$OVSX_TOKEN" npx --yes ovsx@1.4.0 publish skillsinator.vsix
+          else
+            echo "No OVSX_PAT secret: publishing with Trusted Publishing"
+            npx --yes ovsx@1.4.0 publish --trusted-publishing skillsinator.vsix
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: skillsinator-vsix
+          path: skillsinator.vsix
