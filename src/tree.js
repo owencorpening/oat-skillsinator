@@ -1,4 +1,5 @@
-// The Installed view: skills grouped by where they apply.
+// The Installed view: skills grouped by where they apply (all projects or
+// this project), then by where they came from.
 
 const vscode = require('vscode');
 
@@ -6,6 +7,21 @@ const GROUPS = {
   user: { label: 'All projects', tooltip: 'User skills, in every project' },
   project: { label: 'This project', tooltip: "This project's .claude/skills folder" }
 };
+
+const SYNCED = 'synced';
+const UNKNOWN = 'unknown';
+
+// The source group a skill belongs in: its owner/repo, synced, or unknown.
+function sourceKey(skill) {
+  if (skill.synced) return SYNCED;
+  return skill.source || UNKNOWN;
+}
+
+// Repos A to Z, then synced, then unknown.
+function sourceOrder(a, b) {
+  const rank = k => (k === SYNCED ? 1 : k === UNKNOWN ? 2 : 0);
+  return rank(a) - rank(b) || a.localeCompare(b);
+}
 
 class SkillsTree {
   constructor(load) {
@@ -24,6 +40,10 @@ class SkillsTree {
     return this.state.skills;
   }
 
+  inScope(scope) {
+    return this.state.skills.filter(s => s.scope === scope);
+  }
+
   getChildren(element) {
     if (!element) {
       // Nothing installed anywhere: return no items, so the welcome view shows.
@@ -32,14 +52,22 @@ class SkillsTree {
       return scopes.map(scope => ({ kind: 'group', scope }));
     }
     if (element.kind === 'group') {
-      return this.state.skills.filter(s => s.scope === element.scope).map(skill => ({ kind: 'skill', skill }));
+      const keys = [...new Set(this.inScope(element.scope).map(sourceKey))].sort(sourceOrder);
+      return keys.map(source => ({ kind: 'source', scope: element.scope, source }));
+    }
+    if (element.kind === 'source') {
+      return this.inScope(element.scope)
+        .filter(s => sourceKey(s) === element.source)
+        .map(skill => ({ kind: 'skill', skill }));
     }
     return [];
   }
 
-  // Needed for reveal(): a skill's parent is its scope group.
+  // Needed for reveal(): skill -> source group -> scope group.
   getParent(element) {
-    return element.kind === 'skill' ? { kind: 'group', scope: element.skill.scope } : undefined;
+    if (element.kind === 'skill') return { kind: 'source', scope: element.skill.scope, source: sourceKey(element.skill) };
+    if (element.kind === 'source') return { kind: 'group', scope: element.scope };
+    return undefined;
   }
 
   getTreeItem(element) {
@@ -52,10 +80,23 @@ class SkillsTree {
       item.contextValue = 'group';
       return item;
     }
+    if (element.kind === 'source') {
+      const count = this.inScope(element.scope).filter(s => sourceKey(s) === element.source).length;
+      const label = element.source === SYNCED ? 'Synced from your Claude account'
+        : element.source === UNKNOWN ? 'Source not recorded' : element.source;
+      const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.Collapsed);
+      item.id = 'source:' + element.scope + ':' + element.source;
+      item.description = String(count);
+      item.iconPath = new vscode.ThemeIcon(element.source === SYNCED ? 'cloud' : element.source === UNKNOWN ? 'question' : 'github');
+      item.tooltip = element.source === SYNCED ? 'Kept in step with the skills in your Claude account'
+        : element.source === UNKNOWN ? "Installed without the skills tool, so there's no record of where they came from"
+        : 'Installed from github.com/' + element.source;
+      item.contextValue = 'source';
+      return item;
+    }
     const s = element.skill;
     const item = new vscode.TreeItem(s.name, vscode.TreeItemCollapsibleState.None);
     item.id = 'skill:' + s.scope + ':' + s.folder;
-    item.description = s.source || (s.synced ? 'synced' : '');
     item.iconPath = new vscode.ThemeIcon(s.manualOnly ? 'terminal' : 'book');
     const tip = new vscode.MarkdownString('', false);
     tip.appendMarkdown('**');
@@ -81,4 +122,4 @@ class SkillsTree {
   }
 }
 
-module.exports = { SkillsTree };
+module.exports = { SkillsTree, sourceKey };

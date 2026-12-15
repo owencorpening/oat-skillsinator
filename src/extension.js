@@ -228,8 +228,9 @@ function activate(context) {
         'Show in list'
       );
       if (open) {
-        const node = tree.getChildren({ kind: 'group', scope }).find(n => n.skill.name === target.name);
-        if (node) view.reveal(node, { select: true, focus: true });
+        // reveal() opens the scope and source groups on the way.
+        const skill = tree.skills.find(s => s.name === target.name && s.scope === scope);
+        if (skill) view.reveal({ kind: 'skill', skill }, { select: true, focus: true, expand: true });
       }
     } else if (res.error && res.error.code === 'ENOENT') {
       needNode();
