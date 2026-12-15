@@ -7,10 +7,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/owencorpening/oat-skillsinator-vscode"
+    "url": "https://github.com/owencorpening/oat-skillsinator"
   },
   "bugs": {
-    "url": "https://github.com/owencorpening/oat-skillsinator-vscode/issues"
+    "url": "https://github.com/owencorpening/oat-skillsinator/issues"
   },
   "keywords": [
     "claude",
