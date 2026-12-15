@@ -1,0 +1,435 @@
+// OAT Skillsinator: browse, review and install Claude Code skills from VS Code.
+
+const vscode = require('vscode');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const inventory = require('./inventory');
+const { reviewFolder, findSkillFolder, formatBytes } = require('./review');
+const { search, formatInstalls, skillsShUrl, REPO_RE } = require('./search');
+const cli = require('./cli');
+const { SkillsTree } = require('./tree');
+const { DetailsPanel } = require('./details');
+
+const FEW_INSTALLS = 1000;
+
+function activate(context) {
+  const output = vscode.window.createOutputChannel('Skillsinator');
+  const reviewsRoot = path.join(context.globalStorageUri.fsPath, 'reviews');
+  // Downloads left by an earlier session (VS Code closed mid-review).
+  fs.rmSync(reviewsRoot, { recursive: true, force: true });
+
+  const projectRoot = () => {
+    const f = vscode.workspace.workspaceFolders;
+    return f && f.length && f[0].uri.scheme === 'file' ? f[0].uri.fsPath : undefined;
+  };
+  const projectName = () => path.basename(projectRoot() || '');
+  const whereText = scope => (scope === 'user' ? 'all projects' : 'this project (' + projectName() + ')');
+
+  const tree = new SkillsTree(() => ({
+    skills: inventory.listSkills({ projectRoot: projectRoot() }),
+    hasProject: !!projectRoot()
+  }));
+  const view = vscode.window.createTreeView('skillsinator.installed', { treeDataProvider: tree });
+  context.subscriptions.push(output, view);
+
+  // ---- Keep the list current -------------------------------------------
+  let refreshTimer;
+  const refreshSoon = () => {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      tree.refresh();
+      rerender();
+    }, 300);
+  };
+  let watchers = [];
+  const watch = () => {
+    watchers.forEach(w => w.dispose());
+    const dirs = [inventory.userSkillsDir(), inventory.projectSkillsDir(projectRoot())].filter(Boolean);
+    watchers = dirs.map(dir => {
+      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(dir), '**/SKILL.md'));
+      w.onDidCreate(refreshSoon);
+      w.onDidChange(refreshSoon);
+      w.onDidDelete(refreshSoon);
+      return w;
+    });
+  };
+  watch();
+  context.subscriptions.push(
+    { dispose: () => watchers.forEach(w => w.dispose()) },
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      watch();
+      refreshSoon();
+    })
+  );
+  tree.refresh();
+
+  // ---- Details panel ----------------------------------------------------
+  const panel = new DetailsPanel(context.extensionUri, {
+    onMessage: (msg, target) => handleMessage(msg, target),
+    onDispose: target => cleanup(target)
+  });
+
+  function cleanup(target) {
+    if (target && target.downloadDir) {
+      fs.rmSync(target.downloadDir, { recursive: true, force: true });
+      target.downloadDir = undefined;
+    }
+  }
+
+  function installedMatches(target) {
+    return tree.skills.filter(s => s.name === target.name && (!target.source || !s.source || s.source === target.source));
+  }
+
+  function stateFor(target) {
+    const installed = installedMatches(target);
+    const scopes = new Set(installed.map(s => s.scope));
+    const r = target.review;
+    const state = {
+      phase: target.phase,
+      error: target.error,
+      canRetry: target.kind === 'remote',
+      working: target.working,
+      name: target.name,
+      source: target.source,
+      installsText: formatInstalls(target.installs),
+      fewInstalls: target.installs != null && target.installs < FEW_INSTALLS,
+      installedIn: [...scopes].map(s => (s === 'user' ? 'all projects' : 'this project')),
+      review: r && Object.assign({}, r, { sizeText: formatBytes(r.totalBytes) })
+    };
+    if (target.kind === 'remote') {
+      state.canInstallUser = !!r && !scopes.has('user');
+      state.canInstallProject = !!r && !!projectRoot() && !scopes.has('project');
+      if (r && !state.canInstallUser && !state.canInstallProject) state.note = 'Already installed everywhere it can go.';
+    } else {
+      state.installedFolder = target.skill.folder;
+      state.canRemove = !target.skill.synced;
+      if (target.skill.synced) state.note = 'Synced from your Claude account. Manage it there.';
+      state.reviewNote = 'Reviewed from the installed copy.';
+    }
+    return state;
+  }
+
+  function rerender() {
+    if (!panel.target) return;
+    const t = panel.target;
+    if (t.kind === 'installed') {
+      // Follow the skill if it was removed or reinstalled.
+      const now = tree.skills.find(s => s.folder === t.skill.folder);
+      if (!now) {
+        t.phase = 'error';
+        t.error = t.name + ' is no longer installed.';
+      } else t.skill = now;
+    }
+    panel.update(t, stateFor(t));
+  }
+
+  function showInstalled(skill) {
+    const target = { kind: 'installed', name: skill.name, source: REPO_RE.test(skill.source) ? skill.source : '', installs: null, skill };
+    panel.show(target, 'Skill: ' + skill.name);
+    try {
+      target.review = reviewFolder(skill.folder);
+      target.phase = 'ready';
+    } catch (e) {
+      target.phase = 'error';
+      target.error = e.message;
+    }
+    panel.update(target, stateFor(target));
+  }
+
+  async function showRemote(result) {
+    const target = { kind: 'remote', name: result.name, source: result.source, installs: result.installs };
+    panel.show(target, 'Skill: ' + result.name);
+    await reviewRemote(target);
+  }
+
+  async function reviewRemote(target) {
+    cleanup(target);
+    target.phase = 'reviewing';
+    target.review = undefined;
+    panel.update(target, stateFor(target));
+    const dir = path.join(reviewsRoot, crypto.randomBytes(8).toString('hex'));
+    target.downloadDir = dir;
+    try {
+      fs.mkdirSync(reviewsRoot, { recursive: true });
+      output.appendLine('$ ' + cli.display('git', cli.cloneArgs(target.source, dir)));
+      const res = await cli.run('git', cli.cloneArgs(target.source, dir), { timeoutMs: 120000 });
+      if (res.code !== 0) throw new Error("Couldn't download " + target.source + ' from GitHub. ' + lastLine(res.output));
+      const folder = findSkillFolder(dir, target.name);
+      if (!folder) throw new Error('No skill called ' + target.name + ' in ' + target.source + '.');
+      target.folder = folder;
+      target.review = reviewFolder(folder);
+      target.phase = 'ready';
+    } catch (e) {
+      target.phase = 'error';
+      target.error = e.code === 'ENOENT' ? 'Reviewing needs Git, which wasn’t found. Install Git, then try again.' : e.message;
+      output.appendLine(String(e.message));
+    }
+    // The download is only needed while this skill is on screen.
+    if (!panel.isShowing(target)) cleanup(target);
+    panel.update(target, stateFor(target));
+  }
+
+  function lastLine(text) {
+    const lines = String(text || '').trim().split(/\r?\n/);
+    return lines[lines.length - 1] || '';
+  }
+
+  function warningsText(r) {
+    if (!r) return '';
+    const w = [];
+    if (r.codeFiles.length) w.push('it has ' + r.codeFiles.length + ' file' + (r.codeFiles.length === 1 ? '' : 's') + ' that can run code');
+    if (r.downloads.length) w.push('it mentions downloads or installs');
+    if (r.hooks.length) w.push('it mentions hooks');
+    return w.length ? 'Check before installing: ' + w.join(', ') + '.\n\n' : '';
+  }
+
+  async function install(target, scope) {
+    const cwd = scope === 'user' ? os.homedir() : projectRoot();
+    if (!cwd) return;
+    let args;
+    try {
+      args = cli.addArgs({ source: target.source, skill: target.name, scope });
+    } catch (e) {
+      vscode.window.showErrorMessage(e.message);
+      return;
+    }
+    const where = whereText(scope);
+    const flagged = warningsText(target.review);
+    const ask = flagged ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+    const pick = await ask(
+      'Install ' + target.name + ' for ' + where + '?',
+      { modal: true, detail: flagged + 'This runs:\n' + cli.display('npx', args) },
+      'Install'
+    );
+    if (pick !== 'Install') return;
+
+    target.phase = 'working';
+    target.working = 'Installing ' + target.name + '…';
+    panel.update(target, stateFor(target));
+    output.appendLine('$ ' + cli.display('npx', args) + '   (in ' + cwd + ')');
+    let res;
+    try {
+      res = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: 'Installing ' + target.name, cancellable: true },
+        (_p, token) => cli.run('npx', args, { cwd, token, onData: t => output.append(t) })
+      );
+    } catch (e) {
+      res = { code: -1, error: e };
+    }
+    target.phase = 'ready';
+    tree.refresh();
+    const ok = tree.skills.some(s => s.name === target.name && s.scope === scope);
+    panel.update(target, stateFor(target));
+    if (ok) {
+      const open = await vscode.window.showInformationMessage(
+        'Installed ' + target.name + ' for ' + where + '. Start a new Claude Code session to use it.',
+        'Show in list'
+      );
+      if (open) {
+        const node = tree.getChildren({ kind: 'group', scope }).find(n => n.skill.name === target.name);
+        if (node) view.reveal(node, { select: true, focus: true });
+      }
+    } else if (res.error && res.error.code === 'ENOENT') {
+      needNode();
+    } else {
+      const more = await vscode.window.showErrorMessage(target.name + " didn't install.", 'Show output');
+      if (more) output.show(true);
+    }
+  }
+
+  async function remove(skill) {
+    if (skill.synced) return;
+    const where = whereText(skill.scope);
+    const useCli = !!skill.source && skill.name === path.basename(skill.folder);
+    let args;
+    if (useCli) {
+      try {
+        args = cli.removeArgs({ skill: skill.name, scope: skill.scope });
+      } catch {
+        args = undefined;
+      }
+    }
+    const detail = args
+      ? 'This runs:\n' + cli.display('npx', args)
+      : 'Moves this folder to the trash:\n' + skill.folder;
+    const pick = await vscode.window.showWarningMessage('Remove ' + skill.name + ' from ' + where + '?', { modal: true, detail }, 'Remove');
+    if (pick !== 'Remove') return;
+    try {
+      if (args) {
+        const cwd = skill.scope === 'user' ? os.homedir() : projectRoot();
+        output.appendLine('$ ' + cli.display('npx', args) + '   (in ' + cwd + ')');
+        await vscode.window.withProgress(
+          { location: vscode.ProgressLocation.Notification, title: 'Removing ' + skill.name },
+          () => cli.run('npx', args, { cwd, onData: t => output.append(t) })
+        );
+      } else {
+        await vscode.workspace.fs.delete(vscode.Uri.file(skill.folder), { recursive: true, useTrash: true });
+      }
+    } catch (e) {
+      if (e.code === 'ENOENT') return needNode();
+      vscode.window.showErrorMessage("Couldn't remove " + skill.name + ': ' + e.message);
+      return;
+    }
+    tree.refresh();
+    rerender();
+    if (fs.existsSync(skill.folder)) {
+      const more = await vscode.window.showErrorMessage(skill.name + ' is still installed.', 'Show output');
+      if (more) output.show(true);
+    } else {
+      vscode.window.showInformationMessage('Removed ' + skill.name + ' from ' + where + '.');
+    }
+  }
+
+  async function needNode() {
+    const pick = await vscode.window.showErrorMessage(
+      'Installing and removing skills needs Node.js (it runs npx), which wasn’t found.',
+      'Get Node.js'
+    );
+    if (pick) vscode.env.openExternal(vscode.Uri.parse('https://nodejs.org/'));
+  }
+
+  function openFile(file) {
+    return vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true });
+  }
+
+  function handleMessage(msg, target) {
+    if (!msg || typeof msg.type !== 'string') return;
+    switch (msg.type) {
+      case 'install':
+        if (target.kind === 'remote' && (msg.scope === 'user' || msg.scope === 'project')) install(target, msg.scope);
+        break;
+      case 'retry':
+        if (target.kind === 'remote') reviewRemote(target);
+        break;
+      case 'openSkillMd': {
+        const folder = target.kind === 'remote' ? target.folder : target.skill.folder;
+        if (folder) openFile(path.join(folder, 'SKILL.md'));
+        break;
+      }
+      case 'openRepo':
+        if (REPO_RE.test(target.source || '')) vscode.env.openExternal(vscode.Uri.parse('https://github.com/' + target.source));
+        break;
+      case 'reveal':
+        if (target.kind === 'installed') vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(target.skill.file));
+        break;
+      case 'remove':
+        if (target.kind === 'installed') remove(target.skill);
+        break;
+    }
+  }
+
+  // ---- Find Skills ------------------------------------------------------
+  function find(initial) {
+    const qp = vscode.window.createQuickPick();
+    qp.title = 'Find Skills';
+    qp.placeholder = 'Search skills.sh by what you want, for example: code review, testing, pdf';
+    qp.matchOnDescription = true;
+    const linkButton = { iconPath: new vscode.ThemeIcon('link-external'), tooltip: 'Open on skills.sh' };
+    let timer;
+    let controller;
+    let seq = 0;
+
+    const toItem = r => {
+      const installed = tree.skills.filter(s => s.name === r.name);
+      const bits = [formatInstalls(r.installs)];
+      if (installed.length) bits.push('Installed');
+      if (r.installs != null && r.installs < FEW_INSTALLS) bits.push('Few installs');
+      return {
+        label: r.name,
+        description: r.source,
+        detail: bits.filter(Boolean).join('  ·  '),
+        iconPath: new vscode.ThemeIcon(installed.length ? 'check' : 'book'),
+        alwaysShow: true,
+        buttons: [linkButton],
+        result: r
+      };
+    };
+    const note = (label, detail) => [{ label, detail, alwaysShow: true }];
+
+    const run = value => {
+      clearTimeout(timer);
+      if (controller) controller.abort();
+      if (value.trim().length < 2) {
+        qp.items = [];
+        qp.busy = false;
+        return;
+      }
+      qp.busy = true;
+      timer = setTimeout(async () => {
+        const mine = ++seq;
+        controller = new AbortController();
+        try {
+          const results = await search(value, { signal: controller.signal });
+          if (mine !== seq) return;
+          qp.items = results.length ? results.map(toItem) : note('No skills found', 'Try other words.');
+        } catch (e) {
+          if (e.name === 'AbortError' || mine !== seq) return;
+          qp.items = note('$(error) Search failed', String(e.message || e) + '. Check your connection and try again.');
+        } finally {
+          if (mine === seq) qp.busy = false;
+        }
+      }, 300);
+    };
+
+    qp.onDidChangeValue(run);
+    qp.onDidTriggerItemButton(e => {
+      if (e.item.result) vscode.env.openExternal(vscode.Uri.parse(skillsShUrl(e.item.result.source, e.item.result.name)));
+    });
+    qp.onDidAccept(() => {
+      const item = qp.selectedItems[0];
+      if (!item || !item.result) return;
+      qp.hide();
+      showRemote(item.result);
+    });
+    qp.onDidHide(() => {
+      clearTimeout(timer);
+      if (controller) controller.abort();
+      qp.dispose();
+    });
+    if (typeof initial === 'string' && initial) {
+      qp.value = initial;
+      run(initial);
+    }
+    qp.show();
+  }
+
+  // ---- Commands ---------------------------------------------------------
+  const skillOf = node => (node && node.skill) || undefined;
+  const pickInstalled = async () => {
+    const items = tree.skills.map(s => ({ label: s.name, description: s.scope === 'user' ? 'all projects' : 'this project', detail: s.description, skill: s }));
+    const pick = await vscode.window.showQuickPick(items, { title: 'Choose a skill', matchOnDetail: true });
+    return pick && pick.skill;
+  };
+  // From the list: the clicked or selected skill. From the Command Palette:
+  // ask which one. A group heading does nothing.
+  const withSkill = fn => async node => {
+    let skill = skillOf(node);
+    if (!skill && !node) {
+      const selected = view.visible ? view.selection[0] : undefined;
+      skill = selected ? skillOf(selected) : await pickInstalled();
+    }
+    if (skill) return fn(skill);
+  };
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand('skillsinator.find', find),
+    vscode.commands.registerCommand('skillsinator.refresh', () => {
+      tree.refresh();
+      rerender();
+    }),
+    vscode.commands.registerCommand('skillsinator.openSkill', withSkill(s => openFile(s.file))),
+    vscode.commands.registerCommand('skillsinator.details', withSkill(showInstalled)),
+    vscode.commands.registerCommand('skillsinator.reveal', withSkill(s => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(s.file)))),
+    vscode.commands.registerCommand('skillsinator.remove', withSkill(remove)),
+    vscode.commands.registerCommand('skillsinator.showOutput', () => output.show(true))
+  );
+
+  // For tests.
+  return { tree, panel, find, install, remove, showRemote, showInstalled };
+}
+
+function deactivate() {}
+
+module.exports = { activate, deactivate };

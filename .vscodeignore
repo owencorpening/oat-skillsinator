@@ -1,0 +1,9 @@
+.git/**
+.github/**
+.gitignore
+test/**
+**/*.vsix
+**/*.map
+node_modules/**
+.claude/**
+CLAUDE.md
