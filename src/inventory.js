@@ -45,6 +45,8 @@ function findSkillFolders(dir, depth = 0, found = []) {
     return found;
   }
   for (const entry of entries) {
+    // Hidden folders, such as .trash, hold deleted or internal copies.
+    if (entry.startsWith('.')) continue;
     const full = path.join(dir, entry);
     let st;
     try {

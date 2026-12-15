@@ -36,6 +36,7 @@ test('inventory lists user and project skills, with sources from the lock files'
   write(path.join(home, '.claude/skills/alpha/SKILL.md'), skillMd('alpha', 'Alpha skill.'));
   write(path.join(home, '.claude/skills/synced/beta/SKILL.md'), skillMd('beta', 'Synced one.'));
   write(path.join(home, '.claude/skills/not-a-skill/readme.txt'), 'x');
+  write(path.join(home, '.claude/skills/.trash/1/deleted/SKILL.md'), skillMd('deleted', 'In the trash.'));
   write(path.join(home, '.agents/.skill-lock.json'), JSON.stringify({ skills: { alpha: { source: 'someone/skills' } } }));
   write(path.join(project, '.claude/skills/gamma/SKILL.md'), skillMd('gamma', 'Project skill.'));
   const skills = inventory.listSkills({ home, projectRoot: project, env: {} });

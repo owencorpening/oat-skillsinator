@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Installed skills are grouped by source under each scope: one group per GitHub repo, then skills synced from your Claude account, then skills with no recorded source.
+- Hidden folders such as `.trash` are skipped, so deleted skills no longer show as installed.
+
 ## 0.1.0
 
 - Skills view in the Activity Bar: installed skills grouped by "All projects" and "This project", with source repo, tooltips, and a mark for skills that run only when typed.

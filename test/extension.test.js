@@ -20,6 +20,10 @@ function write(file, text) {
 const skillMd = (name, description, extra = '') => `---\nname: ${name}\ndescription: ${description}\n${extra}---\n`;
 write(path.join(home, '.claude/skills/alpha/SKILL.md'), skillMd('alpha', 'Alpha.', 'disable-model-invocation: true\n'));
 write(path.join(home, '.claude/skills/synced/beta/SKILL.md'), skillMd('beta', 'Beta.'));
+write(path.join(home, '.claude/skills/gamma/SKILL.md'), skillMd('gamma', 'Gamma.'));
+write(path.join(home, '.agents/.skill-lock.json'), JSON.stringify({ skills: { gamma: { source: 'someone/skills' } } }));
+// A deleted skill in the trash is not installed.
+write(path.join(home, '.claude/skills/.trash/123/old/SKILL.md'), skillMd('old', 'Deleted.'));
 state.workspaceFolders = [{ uri: { fsPath: project, scheme: 'file' } }];
 
 const cli = require('../src/cli');
@@ -65,24 +69,41 @@ test('every contributed command is registered, and every menu names a real comma
   for (const c of used) assert.ok(declared.includes(c), c + ' is not declared');
 });
 
-test('the tree groups skills by scope and marks manual-only and synced skills', () => {
+test('the tree groups skills by scope, then by source, and skips the trash', () => {
   const provider = state.treeView.provider;
   const groups = provider.getChildren();
   assert.deepStrictEqual(groups.map(g => provider.getTreeItem(g).label), ['All projects', 'This project']);
+  assert.strictEqual(provider.getTreeItem(groups[0]).description, '3');
   assert.strictEqual(provider.getTreeItem(groups[1]).description, 'none');
-  const skills = provider.getChildren(groups[0]);
-  const items = skills.map(s => provider.getTreeItem(s));
-  assert.deepStrictEqual(items.map(i => [i.label, i.iconPath.id, i.contextValue]), [
-    ['alpha', 'terminal', 'skill'],
-    ['beta', 'book', 'skill.synced']
+  assert.deepStrictEqual(provider.getChildren(groups[1]), []);
+
+  // Repos first, then synced, then unknown.
+  const sources = provider.getChildren(groups[0]);
+  const sourceItems = sources.map(s => provider.getTreeItem(s));
+  assert.deepStrictEqual(sourceItems.map(i => [i.label, i.description, i.iconPath.id]), [
+    ['someone/skills', '1', 'github'],
+    ['Synced from your Claude account', '1', 'cloud'],
+    ['Source not recorded', '1', 'question']
   ]);
-  assert.strictEqual(items[0].command.command, 'skillsinator.openSkill');
-  assert.deepStrictEqual(provider.getParent(skills[0]), { kind: 'group', scope: 'user' });
+
+  const names = sources.map(s => provider.getChildren(s).map(n => provider.getTreeItem(n).label));
+  assert.deepStrictEqual(names, [['gamma'], ['beta'], ['alpha']]);
+
+  const alpha = provider.getChildren(sources[2])[0];
+  const item = provider.getTreeItem(alpha);
+  assert.deepStrictEqual([item.iconPath.id, item.contextValue, item.command.command], ['terminal', 'skill', 'skillsinator.openSkill']);
+  assert.strictEqual(provider.getTreeItem(provider.getChildren(sources[1])[0]).contextValue, 'skill.synced');
+
+  // Parents lead back up, so reveal() can open the groups.
+  const parent = provider.getParent(alpha);
+  assert.deepStrictEqual(parent, { kind: 'source', scope: 'user', source: 'unknown' });
+  assert.deepStrictEqual(provider.getParent(parent), { kind: 'group', scope: 'user' });
 });
 
 test('details for an installed skill: locked-down page, review, and a remove that asks first', async () => {
   const provider = state.treeView.provider;
-  const alpha = provider.getChildren(provider.getChildren()[0])[0];
+  const unknown = provider.getChildren(provider.getChildren()[0]).find(s => s.source === 'unknown');
+  const alpha = provider.getChildren(unknown)[0];
   await state.commands['skillsinator.details'](alpha);
   const panel = state.panels[0];
   assert.match(panel.webview.html, /default-src 'none'/);
