@@ -136,6 +136,10 @@ test('commands are built from checked values only', () => {
   assert.throws(() => cli.addArgs({ source: 'a/b; echo', skill: 'c', scope: 'user' }), /owner\/repo/);
   assert.throws(() => cli.addArgs({ source: 'a/b', skill: '-g', scope: 'user' }), /skill name/);
   assert.throws(() => cli.addArgs({ source: '../x', skill: 'c', scope: 'user' }));
+  assert.deepStrictEqual(cli.addArgs({ source: 'a/b', skill: 'c', scope: 'project', agents: ['cursor', 'universal'] }).slice(3),
+    ['a/b', '--skill', 'c', '--agent', 'cursor', '--agent', 'universal', '-y']);
+  assert.throws(() => cli.addArgs({ source: 'a/b', skill: 'c', scope: 'user', agents: ['cursor; rm'] }), /known agent/);
+  assert.throws(() => cli.addArgs({ source: 'a/b', skill: 'c', scope: 'user', agents: [] }), /No agent/);
   const clone = cli.cloneArgs('owner/repo', '/tmp/x');
   assert.ok(clone.includes('core.hooksPath=/dev/null'));
   assert.deepStrictEqual(clone.slice(-2), ['https://github.com/owner/repo.git', '/tmp/x']);
@@ -147,4 +151,19 @@ test('run reports output and exit code without a shell', async () => {
   const r = await cli.run(process.execPath, ['-e', 'console.log("hi $HOME"); process.exit(3)']);
   assert.strictEqual(r.code, 3);
   assert.match(r.output, /hi \$HOME/);
+});
+
+test('agents: the list, the setting and the wording agree', () => {
+  const agents = require('../src/agents');
+  const pkg = require('../package.json');
+  const ids = agents.AGENTS.map(a => a.id);
+  assert.strictEqual(new Set(ids).size, ids.length);
+  assert.strictEqual(ids[0], 'claude-code');
+  const setting = pkg.contributes.configuration.properties['skillsinator.installFor'];
+  assert.deepStrictEqual(setting.items.enum, ids);
+  assert.deepStrictEqual(setting.default, agents.DEFAULT_AGENTS);
+  assert.deepStrictEqual(agents.cleanAgents(['x', 'cursor', 'cursor']), ['cursor']);
+  assert.deepStrictEqual(agents.cleanAgents('cursor'), ['claude-code']);
+  assert.strictEqual(agents.agentNames(['claude-code']), 'Claude Code');
+  assert.strictEqual(agents.agentNames(['claude-code', 'cursor', 'codex']), 'Claude Code, Cursor and Codex');
 });

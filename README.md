@@ -17,9 +17,10 @@ Browse, review and install [Claude Code](https://claude.com/claude-code) skills 
 - **Find new ones.** Click the search icon (or run **Skills: Find Skills…**) and type what you want a skill for. Results come from the [skills.sh](https://skills.sh) directory, with install counts. Choose **Show results in the Skills view** to browse them in the side bar; the **Show** menu in the view's title bar switches between Installed and Search Results.
 - **Review before you install.** Pick a result to open its Details. Skillsinator downloads the skill and tells you, in plain words, whether it has scripts, mentions downloads or installs, or uses hooks, and whether Claude can start it on its own. Nothing in the download runs, and it's deleted when you close Details.
 - **Install with one confirmation.** Choose all projects or this project. A confirmation shows the exact command before anything runs.
+- **Install for other agents too.** Skills install for Claude Code unless you choose otherwise. In the install confirmation, **Change Agents…** lists every agent the skills CLI supports (GitHub Copilot, Cursor, Codex, Gemini CLI, Windsurf and more); tick one or more. Your choice is kept in the `skillsinator.installFor` setting. The Skills view lists Claude Code's skills only.
 - **Remove** from the right-click menu, again with a confirmation.
 
-Start a new Claude Code session after installing, so the skill loads.
+Start a new session of your agent after installing, so the skill loads.
 
 ![Find Skills searches skills.sh as you type](https://raw.githubusercontent.com/owencorpening/oat-skillsinator/main/images/screenshot-find.png)
 
