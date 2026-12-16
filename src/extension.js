@@ -9,6 +9,7 @@ const inventory = require('./inventory');
 const { reviewFolder, findSkillFolder, formatBytes } = require('./review');
 const { search, formatInstalls, skillsShUrl, REPO_RE } = require('./search');
 const cli = require('./cli');
+const { AGENTS, COMMON_COUNT, cleanAgents, agentNames } = require('./agents');
 const { SkillsTree } = require('./tree');
 const { DetailsPanel } = require('./details');
 
@@ -208,26 +209,63 @@ function activate(context) {
     return w.length ? 'Check before installing: ' + w.join(', ') + '.\n\n' : '';
   }
 
+  const savedAgents = () => cleanAgents(vscode.workspace.getConfiguration('skillsinator').get('installFor'));
+
+  // Multi-select list of agents, the current choice ticked. Resolves the new
+  // choice, or undefined if the user cancels or unticks everything.
+  async function chooseAgents(current) {
+    const item = a => ({
+      label: a.name,
+      description: a.id === 'universal' ? 'the shared .agents/skills folder' : a.id,
+      id: a.id,
+      picked: current.includes(a.id)
+    });
+    const items = [
+      ...AGENTS.slice(0, COMMON_COUNT).map(item),
+      { label: 'More agents', kind: vscode.QuickPickItemKind.Separator },
+      ...AGENTS.slice(COMMON_COUNT).map(item)
+    ];
+    const picked = await vscode.window.showQuickPick(items, {
+      canPickMany: true,
+      matchOnDescription: true,
+      title: 'Install skills for which agents?',
+      placeHolder: 'Pick one or more. Your choice is kept for next time.'
+    });
+    if (!picked || !picked.length) return undefined;
+    const ids = new Set(picked.map(p => p.id));
+    return AGENTS.filter(a => ids.has(a.id)).map(a => a.id);
+  }
+
   async function install(target, scope) {
     if (scope === 'project' && !trusted()) return needTrust();
     const cwd = scope === 'user' ? os.homedir() : projectRoot();
     if (!cwd) return;
-    let args;
-    try {
-      args = cli.addArgs({ source: target.source, skill: target.name, scope });
-    } catch (e) {
-      vscode.window.showErrorMessage(e.message);
-      return;
-    }
     const where = whereText(scope);
     const flagged = warningsText(target.review);
     const ask = flagged ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
-    const pick = await ask(
-      'Install ' + target.name + ' for ' + where + '?',
-      { modal: true, detail: flagged + 'This runs:\n' + cli.display('npx', args) },
-      'Install'
-    );
-    if (pick !== 'Install') return;
+    let agents = savedAgents();
+    let args;
+    for (;;) {
+      try {
+        args = cli.addArgs({ source: target.source, skill: target.name, scope, agents });
+      } catch (e) {
+        vscode.window.showErrorMessage(e.message);
+        return;
+      }
+      const pick = await ask(
+        'Install ' + target.name + ' for ' + where + '?',
+        { modal: true, detail: flagged + 'For: ' + agentNames(agents) + '.\n\nThis runs:\n' + cli.display('npx', args) },
+        'Install',
+        'Change Agents…'
+      );
+      if (pick === 'Install') break;
+      if (pick !== 'Change Agents…') return;
+      const chosen = await chooseAgents(agents);
+      if (chosen) {
+        agents = chosen;
+        await vscode.workspace.getConfiguration('skillsinator').update('installFor', agents, vscode.ConfigurationTarget.Global);
+      }
+    }
 
     target.phase = 'working';
     target.working = 'Installing ' + target.name + '…';
@@ -244,12 +282,19 @@ function activate(context) {
     }
     target.phase = 'ready';
     tree.refresh();
-    const ok = tree.skills.some(s => s.name === target.name && s.scope === scope);
+    // The list only shows Claude Code's folders, so for other agents the
+    // CLI's exit code is the check.
+    const forClaude = agents.includes('claude-code');
+    const ok = forClaude ? tree.skills.some(s => s.name === target.name && s.scope === scope) : res.code === 0;
     panel.update(target, stateFor(target));
     if (ok) {
+      const next = agents.length === 1 && forClaude
+        ? 'Start a new Claude Code session to use it.'
+        : 'Start a new session in ' + agentNames(agents) + ' to use it.';
+      const problem = res.code !== 0 && agents.length > 1 ? ' The skills CLI reported a problem for another agent; see the output.' : '';
       const open = await vscode.window.showInformationMessage(
-        'Installed ' + target.name + ' for ' + where + '. Start a new Claude Code session to use it.',
-        'Show in list'
+        'Installed ' + target.name + ' for ' + where + '. ' + next + problem,
+        ...(forClaude ? ['Show in list'] : [])
       );
       if (open) {
         // reveal() opens the scope and source groups on the way.

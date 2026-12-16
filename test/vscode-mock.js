@@ -14,7 +14,9 @@ const state = {
   quickPicks: [],
   opened: [],
   external: [],
-  deleted: []
+  deleted: [],
+  settings: {}, // skillsinator.* settings
+  picks: [] // queued replies for showQuickPick
 };
 
 class EventEmitter {
@@ -76,6 +78,7 @@ const vscode = {
   ViewColumn: { Active: -1 },
   QuickPickItemKind: { Separator: -1, Default: 0 },
   ProgressLocation: { Notification: 15 },
+  ConfigurationTarget: { Global: 1, Workspace: 2 },
   window: {
     createOutputChannel: () => ({ appendLine() {}, append() {}, show() {}, dispose() {} }),
     createTreeView(id, opts) {
@@ -105,7 +108,10 @@ const vscode = {
     showInformationMessage: message('info'),
     showWarningMessage: message('warning'),
     showErrorMessage: message('error'),
-    showQuickPick: () => Promise.resolve(undefined),
+    showQuickPick: (items, opts) => {
+      state.lastQuickPick = { items, opts };
+      return Promise.resolve(state.picks.length ? state.picks.shift()(items) : undefined);
+    },
     createQuickPick: quickPick,
     showTextDocument: (uri, opts) => { state.opened.push({ uri, opts }); return Promise.resolve(); },
     withProgress: (_opts, task) => task({ report() {} }, { onCancellationRequested: () => ({ dispose() {} }) })
@@ -123,6 +129,10 @@ const vscode = {
       return { pattern, onDidCreate: noop, onDidChange: noop, onDidDelete: noop, dispose() {} };
     },
     onDidChangeWorkspaceFolders: () => ({ dispose() {} }),
+    getConfiguration: section => ({
+      get: key => state.settings[section + '.' + key],
+      update: (key, value) => { state.settings[section + '.' + key] = value; return Promise.resolve(); }
+    }),
     fs: { delete: (uri, opts) => { state.deleted.push({ uri, opts }); return Promise.resolve(); } }
   },
   env: { openExternal: u => { state.external.push(u.toString()); return Promise.resolve(true); } }

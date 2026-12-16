@@ -28,6 +28,7 @@ state.workspaceFolders = [{ uri: { fsPath: project, scheme: 'file' } }];
 
 const cli = require('../src/cli');
 const calls = [];
+let npxCode = 0;
 // Stand-in for git and npx: git "downloads" a repo with one skill in it,
 // npx "installs" it. Nothing is downloaded or run.
 cli.run = async (cmd, args, opts = {}) => {
@@ -39,6 +40,7 @@ cli.run = async (cmd, args, opts = {}) => {
     return { code: 0, output: '' };
   }
   if (cmd === 'npx' && args.includes('add')) {
+    if (!args.includes('claude-code')) return { code: npxCode, output: '' };
     const base = args.includes('-g') ? path.join(home, '.claude/skills') : path.join(project, '.claude/skills');
     write(path.join(base, 'grilling/SKILL.md'), skillMd('grilling', 'Grills you.'));
     return { code: 0, output: 'Installed' };
@@ -256,4 +258,60 @@ test('Restricted Mode: nothing runs in an untrusted project, all-projects instal
   } finally {
     state.trusted = true;
   }
+});
+
+test('Change Agents… picks the agents, keeps the choice, and the CLI exit code decides success without Claude Code', async () => {
+  const flags = args => args.filter((a, i) => args[i - 1] === '--agent');
+  await api.showRemote({ name: 'grilling', source: 'mattpocock/skills', installs: 400 });
+  await wait(20);
+  const panel = state.panels[state.panels.length - 1];
+  let before = calls.length;
+
+  // Change Agents…, pick Cursor and Codex, then cancel the confirmation.
+  state.answers.push('Change Agents…');
+  state.picks.push(items => items.filter(i => i.id === 'codex' || i.id === 'cursor'));
+  panel.receive({ type: 'install', scope: 'project' });
+  await wait(20);
+  const first = state.messages[state.messages.length - 2];
+  assert.deepStrictEqual(first.buttons, ['Install', 'Change Agents…']);
+  assert.match(first.opts.detail, /For: Claude Code\./);
+  const qp = state.lastQuickPick;
+  assert.strictEqual(qp.opts.canPickMany, true);
+  assert.strictEqual(qp.items[0].id, 'claude-code');
+  assert.strictEqual(qp.items[0].picked, true);
+  assert.ok(qp.items.some(i => i.kind === -1), 'common agents are split from the rest');
+  const again = state.messages.pop();
+  // Picker order, not click order.
+  assert.match(again.opts.detail, /For: Cursor and Codex\./);
+  assert.match(again.opts.detail, /--skill grilling --agent cursor --agent codex -y$/);
+  assert.deepStrictEqual(state.settings['skillsinator.installFor'], ['cursor', 'codex']);
+  assert.ok(!calls.slice(before).some(c => c.cmd === 'npx'), 'nothing runs until Install');
+
+  // The saved choice is used next time; the exit code says it worked.
+  state.answers.push('Install');
+  panel.receive({ type: 'install', scope: 'project' });
+  await wait(20);
+  const npx = calls.slice(before).find(c => c.cmd === 'npx');
+  assert.deepStrictEqual(flags(npx.args), ['cursor', 'codex']);
+  assert.strictEqual(npx.cwd, project);
+  const done = state.messages.pop();
+  assert.match(done.text, /Installed grilling for this project .*Start a new session in Cursor and Codex/);
+  assert.deepStrictEqual(done.buttons, []);
+
+  // A failed run is reported as a failure.
+  npxCode = 1;
+  state.answers.push('Install');
+  panel.receive({ type: 'install', scope: 'project' });
+  await wait(20);
+  assert.match(state.messages.pop().text, /didn't install/);
+  npxCode = 0;
+
+  // Cancelling the picker keeps the choice; unknown saved values are dropped.
+  state.settings['skillsinator.installFor'] = ['nope', 'github-copilot'];
+  state.answers.push('Change Agents…');
+  before = calls.length;
+  panel.receive({ type: 'install', scope: 'project' });
+  await wait(20);
+  assert.match(state.messages.pop().opts.detail, /For: GitHub Copilot\..*--agent github-copilot -y$/s);
+  state.settings['skillsinator.installFor'] = ['claude-code'];
 });

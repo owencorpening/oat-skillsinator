@@ -4,6 +4,7 @@
 
 const { spawn } = require('child_process');
 const { REPO_RE, SKILL_RE } = require('./search');
+const { isAgent, DEFAULT_AGENTS } = require('./agents');
 
 // Pinned, so an install always runs the version this extension was tested with.
 const SKILLS_CLI = 'skills@1.11.0';
@@ -13,9 +14,13 @@ function check(source, skill) {
   if (!SKILL_RE.test(skill)) throw new Error('Not a skill name: ' + skill);
 }
 
-function addArgs({ source, skill, scope }) {
+function addArgs({ source, skill, scope, agents = DEFAULT_AGENTS }) {
   check(source, skill);
-  const args = ['-y', SKILLS_CLI, 'add', source, '--skill', skill, '--agent', 'claude-code', '-y'];
+  if (!Array.isArray(agents) || !agents.length) throw new Error('No agent to install for.');
+  for (const a of agents) if (!isAgent(a)) throw new Error('Not a known agent: ' + a);
+  const args = ['-y', SKILLS_CLI, 'add', source, '--skill', skill];
+  for (const a of agents) args.push('--agent', a);
+  args.push('-y');
   if (scope === 'user') args.push('-g');
   return args;
 }
