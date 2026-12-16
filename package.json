@@ -4,6 +4,11 @@
   "description": "Browse, review and install Claude Code skills without typing commands.",
   "version": "0.1.0",
   "publisher": "owencorpening",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#57213F",
+    "theme": "dark"
+  },
   "license": "MIT",
   "repository": {
     "type": "git",
