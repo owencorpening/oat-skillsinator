@@ -1,4 +1,11 @@
-# OAT Skillsinator
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/owencorpening/oat-skillsinator/main/brand/banner/skillsinator-readme-1280x320-dark.png">
+  <img src="https://raw.githubusercontent.com/owencorpening/oat-skillsinator/main/brand/banner/skillsinator-readme-1280x320.png" alt="Skillsinator: Browse, review and install Claude Code skills, without typing commands." width="100%">
+</picture>
+
+# Skillsinator
+
+[![tests](https://img.shields.io/github/actions/workflow/status/owencorpening/oat-skillsinator/ci.yml?label=tests)](https://github.com/owencorpening/oat-skillsinator/actions/workflows/ci.yml) [![license](https://img.shields.io/github/license/owencorpening/oat-skillsinator)](https://github.com/owencorpening/oat-skillsinator/blob/main/LICENSE) [![status](https://img.shields.io/badge/status-early-lightgrey)](https://github.com/owencorpening/oat-skillsinator)
 
 Browse, review and install [Claude Code](https://claude.com/claude-code) skills from VS Code, without typing commands.
 
@@ -42,4 +49,8 @@ Searching sends your search words to skills.sh. Reviewing downloads the skill's 
 
 ## Licence
 
-MIT
+MIT. Brand art in `brand/` is not covered by this licence; see `brand/license.txt`.
+
+---
+
+<sub>**AN OAT TOOL** from [Owen's Applied Thinking](https://owensappliedthinking.com/): *Where reasoning meets the real world.*</sub>
