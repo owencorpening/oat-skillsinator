@@ -39,10 +39,63 @@ function activate(context) {
   }
   const whereText = scope => (scope === 'user' ? 'all projects' : 'this project (' + projectName() + ')');
 
-  const tree = new SkillsTree(() => ({
-    skills: inventory.listSkills({ projectRoot: projectRoot() }),
-    hasProject: !!projectRoot()
-  }));
+  // Other agents' skills, from the skills CLI's own listing: null until it
+  // has answered (or if Node isn't installed), so the list shows Claude
+  // Code's skills straight away and adds the rest when they arrive.
+  const listing = { user: null, project: null, root: undefined };
+  const tree = new SkillsTree(() => {
+    let skills = inventory.listSkills({ projectRoot: projectRoot() });
+    if (listing.user) skills = inventory.mergeAgentListing(skills, listing.user, 'user');
+    if (listing.project && listing.root === projectRoot()) skills = inventory.mergeAgentListing(skills, listing.project, 'project');
+    return { skills, hasProject: !!projectRoot() };
+  });
+
+  let listingRun = null;
+  let listingAgain = false;
+  let listingWarned = false;
+  // Ask the CLI for every agent's skills (one run at a time; a request made
+  // meanwhile runs once more afterwards). Never inside an untrusted project.
+  function loadAgentListing() {
+    if (listingRun) {
+      listingAgain = true;
+      return listingRun;
+    }
+    listingRun = (async () => {
+      const root = projectRoot();
+      const scopes = [['user', os.homedir()]];
+      if (root && trusted()) scopes.push(['project', root]);
+      else listing.project = null;
+      for (const [scope, cwd] of scopes) {
+        let parsed = null;
+        try {
+          const res = await cli.run('npx', cli.listArgs({ scope }), { cwd, timeoutMs: 60000 });
+          if (res.code === 0) parsed = inventory.parseListing(res.stdout);
+          if (!parsed && !listingWarned) {
+            listingWarned = true;
+            output.appendLine("Couldn't list other agents' skills (skills CLI exit " + res.code + '). Showing Claude Code skills only.');
+          }
+        } catch (e) {
+          if (!listingWarned) {
+            listingWarned = true;
+            output.appendLine("Couldn't list other agents' skills: " + e.message + '. Showing Claude Code skills only.');
+          }
+        }
+        if (parsed) {
+          listing[scope] = parsed;
+          if (scope === 'project') listing.root = root;
+        }
+      }
+      tree.refresh();
+      rerender();
+    })().finally(() => {
+      listingRun = null;
+      if (listingAgain) {
+        listingAgain = false;
+        loadAgentListing();
+      }
+    });
+    return listingRun;
+  }
   const view = vscode.window.createTreeView('skillsinator.installed', { treeDataProvider: tree });
   context.subscriptions.push(output, view);
 
@@ -62,6 +115,7 @@ function activate(context) {
     refreshTimer = setTimeout(() => {
       tree.refresh();
       rerender();
+      loadAgentListing();
     }, 300);
   };
   let watchers = [];
@@ -79,13 +133,17 @@ function activate(context) {
   watch();
   context.subscriptions.push(
     { dispose: () => watchers.forEach(w => w.dispose()) },
-    vscode.workspace.onDidGrantWorkspaceTrust(() => rerender()),
+    vscode.workspace.onDidGrantWorkspaceTrust(() => {
+      rerender();
+      loadAgentListing();
+    }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       watch();
       refreshSoon();
     })
   );
   tree.refresh();
+  loadAgentListing();
 
   // ---- Details panel ----------------------------------------------------
   const panel = new DetailsPanel(context.extensionUri, {
@@ -122,10 +180,14 @@ function activate(context) {
       audit: target.audit
     };
     if (target.kind === 'remote') {
-      state.canInstallUser = !!r && !scopes.has('user');
-      state.canInstallProject = !!r && !!projectRoot() && !scopes.has('project') && trusted();
+      // A scope is done only if the skill there already reaches every agent
+      // it would install for.
+      const wanted = agentNames(savedAgents(), true);
+      const done = scope => installed.some(s => s.scope === scope && wanted.every(n => inventory.agentsOf(s).includes(n)));
+      state.canInstallUser = !!r && !done('user');
+      state.canInstallProject = !!r && !!projectRoot() && !done('project') && trusted();
       if (r && !state.canInstallUser && !state.canInstallProject) state.note = 'Already installed everywhere it can go.';
-      if (r && projectRoot() && !trusted() && !scopes.has('project')) {
+      if (r && projectRoot() && !trusted() && !done('project')) {
         state.note = 'Installing into this project needs a trusted folder (Restricted Mode is on).';
       }
     } else {
@@ -300,10 +362,11 @@ function activate(context) {
     }
     target.phase = 'ready';
     tree.refresh();
-    // The list only shows Claude Code's folders, so for other agents the
-    // CLI's exit code is the check.
+    loadAgentListing();
+    // Claude Code's folders are read straight away; other agents' only once
+    // the CLI's listing comes back, so for them its exit code is the check.
     const forClaude = agents.includes('claude-code');
-    const ok = forClaude ? tree.skills.some(s => s.name === target.name && s.scope === scope) : res.code === 0;
+    const ok = forClaude ? tree.skills.some(s => s.name === target.name && s.scope === scope && !s.otherAgents) : res.code === 0;
     panel.update(target, stateFor(target));
     if (ok) {
       const next = agents.length === 1 && forClaude
@@ -335,14 +398,16 @@ function activate(context) {
     let args;
     if (useCli) {
       try {
-        args = cli.removeArgs({ skill: skill.name, scope: skill.scope });
+        args = cli.removeArgs({ skill: skill.name, scope: skill.scope, everyAgent: !!skill.otherAgents });
       } catch {
         args = undefined;
       }
     }
-    const detail = args
+    const others = skill.otherAgents ? inventory.agentsOf(skill) : [];
+    const forWhom = others.length ? 'For every agent that reads it: ' + others.join(', ') + '.\n\n' : '';
+    const detail = forWhom + (args
       ? 'This runs:\n' + cli.display('npx', args)
-      : 'Moves this folder to the trash:\n' + skill.folder;
+      : 'Moves this folder to the trash:\n' + skill.folder);
     const pick = await vscode.window.showWarningMessage('Remove ' + skill.name + ' from ' + where + '?', { modal: true, detail }, 'Remove');
     if (pick !== 'Remove') return;
     try {
@@ -363,6 +428,7 @@ function activate(context) {
     }
     tree.refresh();
     rerender();
+    loadAgentListing();
     if (fs.existsSync(skill.folder)) {
       const more = await vscode.window.showErrorMessage(skill.name + ' is still installed.', 'Show output');
       if (more) output.show(true);
@@ -525,6 +591,7 @@ function activate(context) {
     vscode.commands.registerCommand('skillsinator.refresh', () => {
       tree.refresh();
       rerender();
+      loadAgentListing();
     }),
     vscode.commands.registerCommand('skillsinator.openSkill', withSkill(s => openFile(s.file))),
     vscode.commands.registerCommand('skillsinator.details', withSkill(showInstalled)),

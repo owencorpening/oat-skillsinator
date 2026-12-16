@@ -200,3 +200,52 @@ test('audits: flagged by the CLI rule, text cleaned, 404 and errors reported', a
   assert.strictEqual(called, false);
   assert.deepStrictEqual(parseAudits({ audits: 'nope' }), []);
 });
+
+test("other agents' skills: the CLI listing is checked, matched by real path, and adds skills only other agents read", () => {
+  const inv = require('../src/inventory');
+  require('./vscode-mock');
+  const { agentsText } = require('../src/tree');
+  assert.strictEqual(inv.parseListing('not json'), null);
+  assert.strictEqual(inv.parseListing('{}'), null);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-list-'));
+  try {
+    const shared = path.join(tmp, '.agents/skills/shared');
+    const only = path.join(tmp, '.agents/skills/only');
+    for (const [dir, name] of [[shared, 'shared'], [only, 'only-other']]) {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name} skill.\n---\n`);
+    }
+    // Claude Code reads `shared` through a link, as the skills CLI installs it.
+    fs.mkdirSync(path.join(tmp, '.claude/skills'), { recursive: true });
+    fs.symlinkSync(shared, path.join(tmp, '.claude/skills/shared'));
+    const entries = inv.parseListing(JSON.stringify([
+      { name: 'shared', path: shared, source: 'a/b', agents: ['Claude Code', 'Cursor', 'Codex'] },
+      { name: 'only', path: only, source: 'a/b', agents: ['Cursor'] },
+      { name: 'gone', path: path.join(tmp, 'nowhere'), agents: ['Cursor'] },
+      { name: 'bad', path: 'relative/path', agents: ['Cursor'] },
+      { name: 'evil', path: only, source: 'a/b; rm', agents: [7, 'Cursor'] }
+    ]));
+    assert.strictEqual(entries.length, 4);
+    assert.strictEqual(entries[3].source, '');
+    assert.deepStrictEqual(entries[3].agents, ['Cursor']);
+
+    const base = inv.listSkills({ home: tmp, env: {} });
+    assert.deepStrictEqual(base.map(s => s.name), ['shared']);
+    assert.deepStrictEqual(inv.agentsOf(base[0]), ['Claude Code']);
+    const merged = inv.mergeAgentListing(base, entries.slice(0, 3), 'user');
+    assert.deepStrictEqual(merged.map(s => s.name), ['only-other', 'shared']);
+    const [o, sh] = merged;
+    assert.strictEqual(o.otherAgents, true);
+    assert.strictEqual(o.description, 'only-other skill.');
+    assert.strictEqual(sh.folder, path.join(tmp, '.claude/skills/shared'));
+    assert.deepStrictEqual(sh.agents, ['Claude Code', 'Cursor', 'Codex']);
+    assert.strictEqual(base[0].agents, undefined, 'the original list is not changed');
+    assert.strictEqual(agentsText(sh), 'Claude Code +2');
+    assert.strictEqual(agentsText(o), 'Cursor');
+    assert.strictEqual(agentsText({ agents: ['Cursor', 'Claude Code'] }), 'Claude Code, Cursor');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  assert.deepStrictEqual(cli.listArgs({ scope: 'user' }).slice(2), ['ls', '--json', '-g']);
+  assert.deepStrictEqual(cli.removeArgs({ skill: 'x', scope: 'project', everyAgent: true }).slice(2), ['remove', 'x', '-y']);
+});

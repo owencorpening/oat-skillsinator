@@ -25,9 +25,20 @@ function addArgs({ source, skill, scope, agents = DEFAULT_AGENTS }) {
   return args;
 }
 
-function removeArgs({ skill, scope }) {
+// Without an agent, the CLI removes the skill for every agent that has it.
+function removeArgs({ skill, scope, everyAgent = false }) {
   check(undefined, skill);
-  const args = ['-y', SKILLS_CLI, 'remove', skill, '--agent', 'claude-code', '-y'];
+  const args = ['-y', SKILLS_CLI, 'remove', skill];
+  if (!everyAgent) args.push('--agent', 'claude-code');
+  args.push('-y');
+  if (scope === 'user') args.push('-g');
+  return args;
+}
+
+// Every agent's installed skills, as JSON: the project's, or with -g, the
+// user's.
+function listArgs({ scope }) {
+  const args = ['-y', SKILLS_CLI, 'ls', '--json'];
   if (scope === 'user') args.push('-g');
   return args;
 }
@@ -68,13 +79,15 @@ function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
       }
     });
     let output = '';
-    const take = chunk => {
+    let stdout = '';
+    const take = isOut => chunk => {
       const text = chunk.toString().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
       output += text;
+      if (isOut) stdout += text;
       if (onData) onData(text);
     };
-    child.stdout.on('data', take);
-    child.stderr.on('data', take);
+    child.stdout.on('data', take(true));
+    child.stderr.on('data', take(false));
     const timer = setTimeout(() => child.kill(), timeoutMs);
     const sub = token && token.onCancellationRequested(() => child.kill());
     child.on('error', err => {
@@ -85,9 +98,9 @@ function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
     child.on('close', code => {
       clearTimeout(timer);
       if (sub) sub.dispose();
-      resolve({ code, output });
+      resolve({ code, output, stdout });
     });
   });
 }
 
-module.exports = { SKILLS_CLI, addArgs, removeArgs, cloneArgs, display, run };
+module.exports = { SKILLS_CLI, addArgs, removeArgs, listArgs, cloneArgs, display, run };

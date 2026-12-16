@@ -102,8 +102,10 @@ function cleanAgents(ids) {
 }
 
 // "Claude Code", "Claude Code and Cursor", "Claude Code, Cursor and Codex".
-function agentNames(ids) {
+// With asList, the names as an array instead.
+function agentNames(ids, asList = false) {
   const n = ids.map(id => NAMES.get(id) || id);
+  if (asList) return n;
   return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1];
 }
 

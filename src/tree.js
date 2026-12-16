@@ -3,10 +3,18 @@
 
 const vscode = require('vscode');
 const { formatInstalls } = require('./search');
+const { agentsOf } = require('./inventory');
+
+// "Claude Code", "Claude Code, Cursor", "Claude Code +31": Claude Code first.
+function agentsText(skill) {
+  const a = [...agentsOf(skill)].sort((x, y) => (y === 'Claude Code') - (x === 'Claude Code') || x.localeCompare(y));
+  if (a.length <= 2) return a.join(', ');
+  return a[0] + ' +' + (a.length - 1);
+}
 
 const GROUPS = {
   user: { label: 'All projects', tooltip: 'User skills, in every project' },
-  project: { label: 'This project', tooltip: "This project's .claude/skills folder" }
+  project: { label: 'This project', tooltip: "This project's skills, for every agent" }
 };
 
 const SYNCED = 'synced';
@@ -123,6 +131,7 @@ class SkillsTree {
     const item = new vscode.TreeItem(s.name, vscode.TreeItemCollapsibleState.None);
     item.id = 'skill:' + s.scope + ':' + s.folder;
     item.iconPath = new vscode.ThemeIcon(s.manualOnly ? 'terminal' : 'book');
+    item.description = agentsText(s);
     const tip = new vscode.MarkdownString('', false);
     tip.appendMarkdown('**');
     tip.appendText(s.name);
@@ -136,9 +145,14 @@ class SkillsTree {
       tip.appendMarkdown('\n\n');
       tip.appendText('From ' + s.source);
     }
+    const agents = agentsOf(s);
+    if (agents.length) {
+      tip.appendMarkdown('\n\n');
+      tip.appendText((agents.length === 1 ? 'Agent that reads it: ' : 'Agents that read it (' + agents.length + '): ') + agents.join(', '));
+    }
     item.tooltip = tip;
     item.accessibilityInformation = {
-      label: s.name + (s.description ? ', ' + s.description : ''),
+      label: s.name + (item.description ? ', for ' + item.description : '') + (s.description ? ', ' + s.description : ''),
       role: 'treeitem'
     };
     item.contextValue = s.synced ? 'skill.synced' : 'skill';
@@ -168,4 +182,4 @@ SkillsTree.prototype.resultItem = function (r) {
   return item;
 };
 
-module.exports = { SkillsTree, sourceKey };
+module.exports = { SkillsTree, sourceKey, agentsText };

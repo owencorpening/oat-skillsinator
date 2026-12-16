@@ -31,12 +31,21 @@ const calls = [];
 let npxCode = 0;
 // Stand-in for git and npx: git "downloads" a repo with one skill in it,
 // npx "installs" it. Nothing is downloaded or run.
+// The CLI's listing of every agent's skills: kept apart from `calls`, since
+// it runs in the background on every refresh.
+const listCalls = [];
+const listing = { user: [], project: [] };
 cli.run = async (cmd, args, opts = {}) => {
+  if (cmd === 'npx' && args.includes('ls')) {
+    listCalls.push({ args, cwd: opts.cwd });
+    return { code: 0, output: '', stdout: JSON.stringify(args.includes('-g') ? listing.user : listing.project) };
+  }
   calls.push({ cmd, args, cwd: opts.cwd });
   if (cmd === 'git') {
     const dest = args[args.length - 1];
     write(path.join(dest, 'skills/grilling/SKILL.md'), skillMd('grilling', 'Grills you.'));
     write(path.join(dest, 'skills/grilling/run.sh'), 'echo hi');
+    write(path.join(dest, 'skills/omega/SKILL.md'), skillMd('omega', 'Omega.'));
     return { code: 0, output: '' };
   }
   if (cmd === 'npx' && args.includes('add')) {
@@ -246,6 +255,13 @@ test('Restricted Mode: nothing runs in an untrusted project, all-projects instal
     await wait(10);
     assert.match(state.messages.pop().text, /needs a trusted folder/);
     assert.ok(!calls.slice(before).some(c => c.cmd === 'npx'), 'npx must not run');
+    // Other agents' skills are still listed for all projects, never by
+    // running the CLI inside the project.
+    const lists = listCalls.length;
+    state.commands['skillsinator.refresh']();
+    await wait(20);
+    assert.ok(listCalls.slice(lists).some(c => c.cwd === home));
+    assert.ok(!listCalls.slice(lists).some(c => c.cwd === project));
 
     // A project skill can't be removed either.
     write(path.join(project, '.claude/skills/delta/SKILL.md'), skillMd('delta', 'Delta.'));
@@ -341,4 +357,40 @@ test('Details shows skills.sh audits, and a flagged one is named in the install 
   const ask = state.messages.pop();
   assert.strictEqual(ask.kind, 'warning');
   assert.match(ask.opts.detail, /^skills\.sh security audits flag it: Snyk \(high risk\)\./);
+});
+
+test("the list adds other agents' skills from the CLI, names their agents, and removes one for every agent", async () => {
+  // Cursor alone reads `omega`; gamma is read by Claude Code and Cursor.
+  const omega = path.join(home, '.agents/skills/omega');
+  write(path.join(omega, 'SKILL.md'), skillMd('omega', 'Omega.'));
+  listing.user = [
+    { name: 'omega', path: omega, source: 'someone/skills', agents: ['Cursor'] },
+    { name: 'gamma', path: path.join(home, '.claude/skills/gamma'), source: 'someone/skills', agents: ['Claude Code', 'Cursor'] }
+  ];
+  const before = listCalls.length;
+  state.commands['skillsinator.showInstalled']();
+  state.commands['skillsinator.refresh']();
+  await wait(30);
+  assert.ok(listCalls.slice(before).some(c => c.args.includes('-g') && c.cwd === home));
+  const o = api.tree.skills.find(s => s.name === 'omega');
+  assert.ok(o && o.otherAgents);
+  const provider = state.treeView.provider;
+  assert.strictEqual(provider.getTreeItem({ kind: 'skill', skill: o }).description, 'Cursor');
+  const g = api.tree.skills.find(s => s.name === 'gamma');
+  assert.strictEqual(provider.getTreeItem({ kind: 'skill', skill: g }).description, 'Claude Code, Cursor');
+
+  // Remove names every agent and runs the CLI without --agent; cancel it.
+  const runs = calls.length;
+  await api.remove(o);
+  const ask = state.messages.pop();
+  assert.match(ask.opts.detail, /^For every agent that reads it: Cursor\./);
+  assert.match(ask.opts.detail, /remove omega -y -g$/);
+  assert.strictEqual(calls.length, runs, 'nothing runs without Remove');
+
+  // A skill only Cursor has doesn't stop an install for Claude Code.
+  globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => null });
+  await api.showRemote({ name: 'omega', source: 'someone/skills', installs: 5000 });
+  await wait(30);
+  assert.strictEqual(lastPosted().canInstallUser, true);
+  listing.user = [];
 });

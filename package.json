@@ -70,7 +70,7 @@
     "viewsWelcome": [
       {
         "view": "skillsinator.installed",
-        "contents": "No Claude Code skills installed yet.\n[Find Skills](command:skillsinator.find)\nSkills are instructions a coding agent loads for particular tasks. Every skill is reviewed before you install it, and nothing installs without your OK.",
+        "contents": "No skills installed yet.\n[Find Skills](command:skillsinator.find)\nSkills are instructions a coding agent loads for particular tasks. Every skill is reviewed before you install it, and nothing installs without your OK.",
         "when": "skillsinator.mode != search"
       },
       {
