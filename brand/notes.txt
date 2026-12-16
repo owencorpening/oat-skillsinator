@@ -49,7 +49,7 @@ RULES
 
 HOW IT WAS MADE
 ---------------
-Drawn in code by the brand kit:
+Drawn in code by the OAT brand-kit generator:
     python3 gen.py    BRANDDIR skillsinator       icon/, wordmark/, banner/, brand sheet
     python3 heroes.py BRANDDIR skillsinator       icon-hero/ (3D hero)
     python3 assets.py BRANDDIR BRANDDIR skillsinator   master/, exports/, notes, matrix, script, licence
