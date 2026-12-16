@@ -116,6 +116,8 @@ const vscode = {
   },
   workspace: {
     get workspaceFolders() { return state.workspaceFolders; },
+    get isTrusted() { return state.trusted !== false; },
+    onDidGrantWorkspaceTrust: () => ({ dispose() {} }),
     createFileSystemWatcher(pattern) {
       const noop = () => ({ dispose() {} });
       return { pattern, onDidCreate: noop, onDidChange: noop, onDidDelete: noop, dispose() {} };

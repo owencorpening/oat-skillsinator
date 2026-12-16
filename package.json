@@ -23,6 +23,12 @@
   "engines": {
     "vscode": "^1.85.0"
   },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode you can still browse, search, review and install skills for all projects. Installing or removing this project's skills needs a trusted folder, because it runs the skills CLI inside the project."
+    }
+  },
   "categories": [
     "Other",
     "Machine Learning"

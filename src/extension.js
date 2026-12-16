@@ -25,6 +25,16 @@ function activate(context) {
     return f && f.length && f[0].uri.scheme === 'file' ? f[0].uri.fsPath : undefined;
   };
   const projectName = () => path.basename(projectRoot() || '');
+  // In Restricted Mode nothing runs inside the project: npx there would read
+  // the project's own npm settings. Listing its skills is still fine.
+  const trusted = () => vscode.workspace.isTrusted !== false;
+  async function needTrust() {
+    const pick = await vscode.window.showInformationMessage(
+      "Changing this project's skills needs a trusted folder. Skills for all projects still work.",
+      'Manage Workspace Trust'
+    );
+    if (pick) vscode.commands.executeCommand('workbench.trust.manage');
+  }
   const whereText = scope => (scope === 'user' ? 'all projects' : 'this project (' + projectName() + ')');
 
   const tree = new SkillsTree(() => ({
@@ -67,6 +77,7 @@ function activate(context) {
   watch();
   context.subscriptions.push(
     { dispose: () => watchers.forEach(w => w.dispose()) },
+    vscode.workspace.onDidGrantWorkspaceTrust(() => rerender()),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       watch();
       refreshSoon();
@@ -109,8 +120,11 @@ function activate(context) {
     };
     if (target.kind === 'remote') {
       state.canInstallUser = !!r && !scopes.has('user');
-      state.canInstallProject = !!r && !!projectRoot() && !scopes.has('project');
+      state.canInstallProject = !!r && !!projectRoot() && !scopes.has('project') && trusted();
       if (r && !state.canInstallUser && !state.canInstallProject) state.note = 'Already installed everywhere it can go.';
+      if (r && projectRoot() && !trusted() && !scopes.has('project')) {
+        state.note = 'Installing into this project needs a trusted folder (Restricted Mode is on).';
+      }
     } else {
       state.installedFolder = target.skill.folder;
       state.canRemove = !target.skill.synced;
@@ -195,6 +209,7 @@ function activate(context) {
   }
 
   async function install(target, scope) {
+    if (scope === 'project' && !trusted()) return needTrust();
     const cwd = scope === 'user' ? os.homedir() : projectRoot();
     if (!cwd) return;
     let args;
@@ -251,6 +266,7 @@ function activate(context) {
 
   async function remove(skill) {
     if (skill.synced) return;
+    if (skill.scope === 'project' && !trusted()) return needTrust();
     const where = whereText(skill.scope);
     const useCli = !!skill.source && skill.name === path.basename(skill.folder);
     let args;

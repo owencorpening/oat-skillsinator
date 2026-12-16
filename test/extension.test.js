@@ -228,3 +228,32 @@ test('the list switches between Installed and Search Results; clicking a result 
   assert.strictEqual(cmds['skillsinator.showSearch'].enablement, 'skillsinator.mode != search');
   assert.deepStrictEqual(pkg.contributes.menus['skillsinator.show'].map(m => m.command), ['skillsinator.showInstalled', 'skillsinator.showSearch']);
 });
+
+test('Restricted Mode: nothing runs in an untrusted project, all-projects installs still work', async () => {
+  assert.strictEqual(pkg.capabilities.untrustedWorkspaces.supported, 'limited');
+  state.trusted = false;
+  try {
+    const before = calls.length;
+    await api.showRemote({ name: 'grilling', source: 'mattpocock/skills', installs: 400 });
+    await wait(20);
+    const s = lastPosted();
+    assert.strictEqual(s.canInstallProject, false);
+    assert.match(s.note, /trusted folder/);
+    const panel = state.panels[state.panels.length - 1];
+    panel.receive({ type: 'install', scope: 'project' });
+    await wait(10);
+    assert.match(state.messages.pop().text, /needs a trusted folder/);
+    assert.ok(!calls.slice(before).some(c => c.cmd === 'npx'), 'npx must not run');
+
+    // A project skill can't be removed either.
+    write(path.join(project, '.claude/skills/delta/SKILL.md'), skillMd('delta', 'Delta.'));
+    state.commands['skillsinator.refresh']();
+    const deletes = state.deleted.length;
+    const delta = api.tree.skills.find(sk => sk.name === 'delta');
+    await api.remove(delta);
+    assert.match(state.messages.pop().text, /needs a trusted folder/);
+    assert.strictEqual(state.deleted.length, deletes);
+  } finally {
+    state.trusted = true;
+  }
+});
