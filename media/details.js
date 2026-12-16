@@ -41,6 +41,43 @@
     return ul;
   }
 
+  // skills.sh security audits: one row per provider; summary and categories
+  // for the flagged ones.
+  function audits(a) {
+    const box = el('section');
+    box.append(el('h2', { text: 'Security audits' }));
+    if (a.loading) {
+      box.append(el('p', { cls: 'muted', text: 'Asking skills.sh for its security audits…' }));
+      return box;
+    }
+    if (!a.found) {
+      box.append(el('p', { cls: a.error ? 'muted' : '', text: a.error || a.note }));
+    } else {
+      const ul = el('ul', { cls: 'findings' });
+      for (const x of a.audits) {
+        const words = [x.status || 'no status'];
+        if (x.risk) words.push(x.risk.toLowerCase() + ' risk');
+        let detail;
+        if (x.flagged) {
+          detail = el('div');
+          if (x.summary) detail.append(el('p', { text: x.summary }));
+          if (x.categories.length) detail.append(el('p', { text: 'Concerns: ' + x.categories.join(', ') }));
+        }
+        ul.append(finding(x.flagged ? 'warn' : 'ok', x.provider + ': ' + words.join(', '), detail));
+      }
+      box.append(ul);
+      box.append(el('p', { cls: 'muted', text: a.flagged.length
+        ? 'Flagged by ' + a.flagged.join(', ') + '. Read the details before installing.'
+        : 'None of these audits flag it.' }));
+    }
+    if (a.page) {
+      const actions = el('div', { cls: 'actions small' });
+      actions.append(button('Open on skills.sh', 'openAudit'));
+      box.append(actions);
+    }
+    return box;
+  }
+
   function render(s) {
     app.replaceChildren();
     app.setAttribute('aria-busy', s.phase === 'reviewing' || s.phase === 'working' ? 'true' : 'false');
@@ -100,6 +137,7 @@
       app.append(files);
       if (s.reviewNote) app.append(el('p', { cls: 'muted', text: s.reviewNote }));
     }
+    if (s.audit) app.append(audits(s.audit));
 
     if (s.phase === 'working') {
       app.append(el('p', { cls: 'status', text: s.working }));

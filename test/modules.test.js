@@ -167,3 +167,36 @@ test('agents: the list, the setting and the wording agree', () => {
   assert.strictEqual(agents.agentNames(['claude-code']), 'Claude Code');
   assert.strictEqual(agents.agentNames(['claude-code', 'cursor', 'codex']), 'Claude Code, Cursor and Codex');
 });
+
+test('audits: flagged by the CLI rule, text cleaned, 404 and errors reported', async () => {
+  const { fetchAudit, parseAudits, flaggedText } = require('../src/audit');
+  const reply = (status, body) => async url => {
+    reply.url = url;
+    return { ok: status >= 200 && status < 300, status, json: async () => body };
+  };
+  const body = { audits: [
+    { provider: 'Snyk', status: 'pass', riskLevel: 'CRITICAL', summary: 'Bad\u001b[31m thing\n\n', categories: ['PROMPT_INJECTION'] },
+    { provider: 'Socket', status: 'warn', summary: 'x' },
+    { provider: 'Runlayer', status: 'pass', riskLevel: 'NONE' }
+  ] };
+  const a = await fetchAudit('owner/repo', 'my-skill', { fetchImpl: reply(200, body) });
+  assert.strictEqual(reply.url, 'https://skills.sh/api/v1/skills/audit/owner%2Frepo/my-skill');
+  assert.deepStrictEqual(a.flagged, ['Snyk', 'Socket']);
+  assert.strictEqual(a.audits[0].summary, 'Bad [31m thing');
+  assert.deepStrictEqual(a.audits[0].categories, ['prompt injection']);
+  assert.strictEqual(a.page, 'https://skills.sh/owner/repo/my-skill');
+  assert.strictEqual(flaggedText(a), 'Snyk (critical risk), Socket (warn)');
+
+  const none = await fetchAudit('owner/repo', 'my-skill', { fetchImpl: reply(404, null) });
+  assert.strictEqual(none.found, false);
+  assert.match(none.note, /no audit/);
+  assert.strictEqual(flaggedText(none), '');
+  const down = await fetchAudit('owner/repo', 'my-skill', { fetchImpl: async () => { throw new Error('offline'); } });
+  assert.match(down.error, /Couldn't reach/);
+  assert.match((await fetchAudit('owner/repo', 'my-skill', { fetchImpl: reply(500, null) })).error, /500/);
+  // Bad names never reach the network.
+  let called = false;
+  await fetchAudit('../x', 'y', { fetchImpl: async () => { called = true; } });
+  assert.strictEqual(called, false);
+  assert.deepStrictEqual(parseAudits({ audits: 'nope' }), []);
+});
