@@ -1,7 +1,7 @@
 Skillsinator — Brand Asset Notes
 ==================================
 
-Browse, review and install Claude Code skills, without typing commands.
+Browse, review and install agent skills, without typing commands.
 Endorsed OAT tool: wordmark and cards carry "AN OAT TOOL".
 
 FOLDERS
