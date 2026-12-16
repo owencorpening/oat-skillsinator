@@ -1,6 +1,8 @@
-// Finds the Claude Code skills installed on this machine: the user-level
-// folder (~/.claude/skills, every project) and the open project's
-// .claude/skills folder. Read-only: it never changes anything.
+// Finds the skills installed on this machine. Claude Code's folders are read
+// directly (the user-level ~/.claude/skills and the project's .claude/skills),
+// which is instant and needs nothing else. Other agents' skills come from the
+// skills CLI's own listing (mergeAgentListing), which knows where each of its
+// agents keeps them. Read-only: it never changes anything.
 
 const fs = require('fs');
 const path = require('path');
@@ -121,4 +123,83 @@ function listSkills({ home = os.homedir(), projectRoot, env = process.env } = {}
   return skills;
 }
 
-module.exports = { parseFrontmatter, findSkillFolders, readSources, listSkills, userSkillsDir, projectSkillsDir };
+// The skills CLI's `ls --json` output: keep only well-formed entries.
+function parseListing(text) {
+  let data;
+  try {
+    data = JSON.parse(String(text || '').trim());
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(data)) return null;
+  const out = [];
+  for (const e of data) {
+    if (!e || typeof e.name !== 'string' || typeof e.path !== 'string' || !path.isAbsolute(e.path)) continue;
+    out.push({
+      name: e.name.slice(0, 200),
+      path: e.path,
+      source: typeof e.source === 'string' && /^[\w.-]+\/[\w.-]+$/.test(e.source) ? e.source : '',
+      agents: (Array.isArray(e.agents) ? e.agents : []).filter(a => typeof a === 'string').map(a => a.slice(0, 60)).slice(0, 100)
+    });
+  }
+  return out;
+}
+
+function real(p) {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
+// Adds the CLI's listing for one scope to the Claude Code skills: which agents
+// read each skill, and the skills only other agents have. Returns a new list.
+function mergeAgentListing(skills, entries, scope) {
+  const out = skills.map(s => Object.assign({}, s));
+  const byPath = new Map(out.filter(s => s.scope === scope).map(s => [real(s.folder), s]));
+  for (const e of entries || []) {
+    const known = byPath.get(real(e.path));
+    if (known) {
+      known.agents = e.agents;
+      if (!known.source && e.source) known.source = e.source;
+      continue;
+    }
+    const file = path.join(e.path, 'SKILL.md');
+    let fm = {};
+    try {
+      fm = parseFrontmatter(fs.readFileSync(file, 'utf8'));
+    } catch {
+      continue; // gone, or not a skill folder after all
+    }
+    const s = {
+      scope,
+      name: fm.name || e.name,
+      description: fm.description || '',
+      manualOnly: !!fm.manualOnly,
+      folder: e.path,
+      file,
+      source: e.source,
+      synced: false,
+      agents: e.agents,
+      // Not in Claude Code's folders: only other agents read it.
+      otherAgents: true
+    };
+    out.push(s);
+    byPath.set(real(e.path), s);
+  }
+  out.sort((a, b) => a.scope.localeCompare(b.scope) || a.name.localeCompare(b.name));
+  return out;
+}
+
+// The agents that read a skill, when known. Skills in Claude Code's folders
+// are read by Claude Code at least.
+function agentsOf(skill) {
+  if (Array.isArray(skill.agents) && skill.agents.length) return skill.agents;
+  return skill.otherAgents ? [] : ['Claude Code'];
+}
+
+module.exports = {
+  parseFrontmatter, findSkillFolders, readSources, listSkills, userSkillsDir, projectSkillsDir,
+  parseListing, mergeAgentListing, agentsOf
+};
