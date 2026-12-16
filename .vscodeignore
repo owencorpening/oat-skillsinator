@@ -9,3 +9,6 @@ node_modules/**
 CLAUDE.md
 scripts/**
 images/screenshot-*.png
+# The README shows the banner from GitHub by absolute URL; the kit files
+# stay in the repo but not in the package.
+brand/**
