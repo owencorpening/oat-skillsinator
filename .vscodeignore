@@ -7,3 +7,5 @@ test/**
 node_modules/**
 .claude/**
 CLAUDE.md
+scripts/**
+images/screenshot-*.png

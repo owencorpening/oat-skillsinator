@@ -26,3 +26,39 @@ jobs:
         with:
           name: skillsinator-vsix
           path: skillsinator.vsix
+
+  private-names:
+    name: Private names check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Full history, so the script can find the commits to check.
+          fetch-depth: 0
+      # Runs once the PRIVATE_NAMES repository secret is set. Until then it
+      # says so and passes, so CI isn't red for a missing secret.
+      - name: Check for private names
+        env:
+          PRIVATE_NAMES: ${{ secrets.PRIVATE_NAMES }}
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ -z "$PRIVATE_NAMES" ]; then
+            echo "::notice::PRIVATE_NAMES secret is not set, so the private names check was skipped."
+            exit 0
+          fi
+          # Only this PR's or this push's commit messages are checked (see the
+          # script); a message already on the default branch can't be changed.
+          case "$EVENT" in
+            pull_request) export PRIVATE_NAMES_SINCE="$PR_BASE" ;;
+            push)
+              if [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+                export PRIVATE_NAMES_SINCE="$(git merge-base HEAD "origin/$DEFAULT_BRANCH")"
+              else
+                export PRIVATE_NAMES_SINCE="$BEFORE"
+              fi ;;
+            *) export PRIVATE_NAMES_SINCE="$(git merge-base HEAD "origin/$DEFAULT_BRANCH")" ;;
+          esac
+          scripts/check-private-names.sh
