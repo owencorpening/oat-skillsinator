@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Describes itself as a tool for agent skills, not only Claude Code skills, in its description, README and brand images.
 - Choose which coding agents a skill installs for: **Change Agents…** in the install confirmation opens a list of every agent the skills CLI supports. The choice is kept in the new `skillsinator.installFor` setting (default: Claude Code).
 - New icon and Activity Bar icon from the extension's brand kit (an open book with a brass sparkle), and a mulberry Marketplace banner.
 - Works in Restricted Mode: browsing, searching, reviewing and installing for all projects still work; changing the project's skills needs a trusted folder. Before this, the extension was turned off entirely in untrusted folders.

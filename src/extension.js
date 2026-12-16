@@ -1,4 +1,4 @@
-// OAT Skillsinator: browse, review and install Claude Code skills from VS Code.
+// OAT Skillsinator: browse, review and install agent skills from VS Code.
 
 const vscode = require('vscode');
 const fs = require('fs');

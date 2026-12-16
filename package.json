@@ -1,7 +1,7 @@
 {
   "name": "oat-skillsinator",
   "displayName": "OAT Skillsinator",
-  "description": "Browse, review and install Claude Code skills without typing commands.",
+  "description": "Browse, review and install agent skills, without typing commands.",
   "version": "0.1.0",
   "publisher": "owencorpening",
   "icon": "images/icon.png",
@@ -22,6 +22,9 @@
     "claude code",
     "skills",
     "agent skills",
+    "copilot",
+    "cursor",
+    "codex",
     "SKILL.md",
     "ai"
   ],
@@ -67,7 +70,7 @@
     "viewsWelcome": [
       {
         "view": "skillsinator.installed",
-        "contents": "No Claude Code skills installed yet.\n[Find Skills](command:skillsinator.find)\nSkills are instructions Claude Code loads for particular tasks. Every skill is reviewed before you install it, and nothing installs without your OK.",
+        "contents": "No Claude Code skills installed yet.\n[Find Skills](command:skillsinator.find)\nSkills are instructions a coding agent loads for particular tasks. Every skill is reviewed before you install it, and nothing installs without your OK.",
         "when": "skillsinator.mode != search"
       },
       {
