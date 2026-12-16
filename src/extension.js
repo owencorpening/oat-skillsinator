@@ -10,6 +10,7 @@ const { reviewFolder, findSkillFolder, formatBytes } = require('./review');
 const { search, formatInstalls, skillsShUrl, REPO_RE } = require('./search');
 const cli = require('./cli');
 const { AGENTS, COMMON_COUNT, cleanAgents, agentNames } = require('./agents');
+const { fetchAudit, flaggedText } = require('./audit');
 const { SkillsTree } = require('./tree');
 const { DetailsPanel } = require('./details');
 
@@ -117,7 +118,8 @@ function activate(context) {
       installsText: formatInstalls(target.installs),
       fewInstalls: target.installs != null && target.installs < FEW_INSTALLS,
       installedIn: [...scopes].map(s => (s === 'user' ? 'all projects' : 'this project')),
-      review: r && Object.assign({}, r, { sizeText: formatBytes(r.totalBytes) })
+      review: r && Object.assign({}, r, { sizeText: formatBytes(r.totalBytes) }),
+      audit: target.audit
     };
     if (target.kind === 'remote') {
       state.canInstallUser = !!r && !scopes.has('user');
@@ -149,9 +151,23 @@ function activate(context) {
     panel.update(t, stateFor(t));
   }
 
+  // skills.sh's security audits, fetched alongside the review. Only for
+  // skills with a GitHub source; the panel updates when they arrive.
+  function loadAudit(target) {
+    target.audit = undefined;
+    if (!REPO_RE.test(target.source || '')) return;
+    const asked = (target.audit = { loading: true });
+    fetchAudit(target.source, target.name).then(a => {
+      if (target.audit !== asked) return; // a newer request took over
+      target.audit = a;
+      panel.update(target, stateFor(target));
+    });
+  }
+
   function showInstalled(skill) {
     const target = { kind: 'installed', name: skill.name, source: REPO_RE.test(skill.source) ? skill.source : '', installs: null, skill };
     panel.show(target, 'Skill: ' + skill.name);
+    loadAudit(target);
     try {
       target.review = reviewFolder(skill.folder);
       target.phase = 'ready';
@@ -170,6 +186,7 @@ function activate(context) {
 
   async function reviewRemote(target) {
     cleanup(target);
+    loadAudit(target);
     target.phase = 'reviewing';
     target.review = undefined;
     panel.update(target, stateFor(target));
@@ -241,7 +258,8 @@ function activate(context) {
     const cwd = scope === 'user' ? os.homedir() : projectRoot();
     if (!cwd) return;
     const where = whereText(scope);
-    const flagged = warningsText(target.review);
+    const audited = flaggedText(target.audit);
+    const flagged = (audited ? 'skills.sh security audits flag it: ' + audited + '.\n\n' : '') + warningsText(target.review);
     const ask = flagged ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
     let agents = savedAgents();
     let args;
@@ -379,6 +397,9 @@ function activate(context) {
         if (folder) openFile(path.join(folder, 'SKILL.md'));
         break;
       }
+      case 'openAudit':
+        if (target.audit && target.audit.page) vscode.env.openExternal(vscode.Uri.parse(target.audit.page));
+        break;
       case 'openRepo':
         if (REPO_RE.test(target.source || '')) vscode.env.openExternal(vscode.Uri.parse('https://github.com/' + target.source));
         break;

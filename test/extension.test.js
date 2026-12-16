@@ -315,3 +315,30 @@ test('Change Agents… picks the agents, keeps the choice, and the CLI exit code
   assert.match(state.messages.pop().opts.detail, /For: GitHub Copilot\..*--agent github-copilot -y$/s);
   state.settings['skillsinator.installFor'] = ['claude-code'];
 });
+
+test('Details shows skills.sh audits, and a flagged one is named in the install confirmation', async () => {
+  globalThis.fetch = async url => {
+    assert.ok(String(url).startsWith('https://skills.sh/api/v1/skills/audit/mattpocock%2Fskills/grilling'));
+    return { ok: true, status: 200, json: async () => ({ audits: [
+      { provider: 'Snyk', status: 'fail', riskLevel: 'HIGH', summary: 'Sends files somewhere.', categories: ['DATA_EXFILTRATION'] },
+      { provider: 'Socket', status: 'pass', summary: 'No alerts' }
+    ] }) };
+  };
+  await api.showRemote({ name: 'grilling', source: 'mattpocock/skills', installs: 400 });
+  await wait(30);
+  const s = lastPosted();
+  assert.strictEqual(s.phase, 'ready');
+  assert.strictEqual(s.audit.found, true);
+  assert.deepStrictEqual(s.audit.flagged, ['Snyk']);
+
+  const panel = state.panels[state.panels.length - 1];
+  panel.receive({ type: 'openAudit' });
+  assert.strictEqual(state.external.pop(), 'https://skills.sh/mattpocock/skills/grilling');
+
+  // Cancel at the confirmation.
+  panel.receive({ type: 'install', scope: 'project' });
+  await wait(10);
+  const ask = state.messages.pop();
+  assert.strictEqual(ask.kind, 'warning');
+  assert.match(ask.opts.detail, /^skills\.sh security audits flag it: Snyk \(high risk\)\./);
+});

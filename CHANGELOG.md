@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Details shows the security audits skills.sh publishes for a skill (one row per auditor, with the summary for any that flag it), and the install confirmation names any auditor that flags it. The skills CLI's own audit check stays off because usage reporting is off, so this is where the audits now appear.
 - Describes itself as a tool for agent skills, not only Claude Code skills, in its description, README and brand images.
 - Choose which coding agents a skill installs for: **Change Agents…** in the install confirmation opens a list of every agent the skills CLI supports. The choice is kept in the new `skillsinator.installFor` setting (default: Claude Code).
 - New icon and Activity Bar icon from the extension's brand kit (an open book with a brass sparkle), and a mulberry Marketplace banner.

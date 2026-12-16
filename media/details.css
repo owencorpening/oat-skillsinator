@@ -54,6 +54,7 @@ button.secondary { background: var(--vscode-button-secondaryBackground); color: 
 button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
 button.danger { color: var(--vscode-errorForeground); }
 
+.actions.small { margin: 8px 0 0; }
 .status { margin: 20px 0 8px; }
 .error { margin: 20px 0 8px; color: var(--vscode-errorForeground); }
 .progress {
