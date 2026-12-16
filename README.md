@@ -32,12 +32,9 @@ In a folder you haven't trusted, you can still browse, search, review and instal
 
 ## Install
 
-Until it's on the Visual Studio Marketplace, build it from this repo:
-
-```
-npx @vscode/vsce package
-code --install-extension oat-skillsinator-*.vsix
-```
+- **VS Code:** [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=owencorpening.oat-skillsinator), or search for "OAT Skillsinator" in the Extensions view.
+- **VSCodium, Cursor, Windsurf and other editors that use Open VSX:** [Open VSX](https://open-vsx.org/extension/owencorpening/oat-skillsinator).
+- **From the command line:** `code --install-extension owencorpening.oat-skillsinator`
 
 ## Requirements
 
