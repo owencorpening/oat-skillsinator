@@ -2,7 +2,7 @@
   "name": "oat-skillsinator",
   "displayName": "OAT Skillsinator",
   "description": "Browse, review and install agent skills, without typing commands.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "owencorpening",
   "icon": "images/icon.png",
   "galleryBanner": {
