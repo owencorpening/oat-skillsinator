@@ -2,7 +2,7 @@
   "name": "oat-skillsinator",
   "displayName": "OAT Skillsinator",
   "description": "Browse, review and install agent skills, without typing commands.",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publisher": "owencorpening",
   "icon": "images/icon.png",
   "galleryBanner": {
@@ -20,6 +20,7 @@
   "keywords": [
     "claude",
     "claude code",
+    "claude.ai",
     "skills",
     "agent skills",
     "copilot",
@@ -289,6 +290,12 @@
         "category": "Skills"
       },
       {
+        "command": "skillsinator.packageForClaudeAi",
+        "title": "Package for claude.ai",
+        "category": "Skills",
+        "icon": "$(package)"
+      },
+      {
         "command": "skillsinator.remove",
         "title": "Remove…",
         "category": "Skills",
@@ -369,6 +376,11 @@
           "group": "2_folder@1"
         },
         {
+          "command": "skillsinator.packageForClaudeAi",
+          "when": "view == skillsinator.installed && viewItem =~ /^skill/",
+          "group": "3_claude@1"
+        },
+        {
           "command": "skillsinator.remove",
           "when": "view == skillsinator.installed && viewItem == skill",
           "group": "9_remove@1"
@@ -387,6 +399,11 @@
           "command": "skillsinator.openOnSkillsSh",
           "when": "view == skillsinator.installed && viewItem == result",
           "group": "1_open@2"
+        },
+        {
+          "command": "skillsinator.packageForClaudeAi",
+          "when": "view == skillsinator.installed && viewItem == result",
+          "group": "2_claude@1"
         }
       ],
       "skillsinator.show": [

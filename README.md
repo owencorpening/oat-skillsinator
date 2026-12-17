@@ -26,6 +26,12 @@ Start a new session of your agent after installing, so the skill loads.
 
 ![Details reviews a skill's files before you install it](https://raw.githubusercontent.com/owencorpening/oat-skillsinator/main/images/screenshot-details.png)
 
+## For claude.ai users
+
+claude.ai can't be installed into from outside, but it takes a skill as a zip. **Package for claude.ai** (in Details, or right-click a skill or a search result) reviews the skill the same way as Install, asks first, then saves `<name>.zip` to your Downloads folder, with the skill's folder at the top of the zip and no version control files. If a zip of that name is already there, it saves `<name>-2.zip` and so on; it never overwrites a file.
+
+Then, in claude.ai, open **Explore** in the sidebar, choose the **Plugins** tab, click **Add**, choose **Upload plugin**, and pick the zip. Skills with scripts, or that download programs, may only partly work in claude.ai; the message after packaging says so.
+
 ## Restricted Mode
 
 In a folder you haven't trusted, you can still browse, search, review and install skills for all projects. Installing or removing this project's skills waits until you trust the folder, because it runs the skills CLI inside the project.
@@ -43,7 +49,7 @@ In a folder you haven't trusted, you can still browse, search, review and instal
 
 ## Privacy
 
-Searching sends your search words to skills.sh. Reviewing downloads the skill's repository from GitHub, and asks skills.sh for its security audits of that skill (sending the public repo and skill name). Installing, and listing other agents' skills, run the skills CLI on your computer, with its usage reporting turned off. Nothing else leaves your computer.
+Searching sends your search words to skills.sh. Reviewing downloads the skill's repository from GitHub, and asks skills.sh for its security audits of that skill (sending the public repo and skill name). Installing, and listing other agents' skills, run the skills CLI on your computer, with its usage reporting turned off. Package for claude.ai only writes a zip to your Downloads folder; you upload it yourself. Nothing else leaves your computer.
 
 ## Licence
 

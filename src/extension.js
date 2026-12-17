@@ -13,8 +13,10 @@ const { AGENTS, COMMON_COUNT, cleanAgents, agentNames } = require('./agents');
 const { fetchAudit, flaggedText } = require('./audit');
 const { SkillsTree } = require('./tree');
 const { DetailsPanel } = require('./details');
+const { zipSkill, saveZip } = require('./claudezip');
 
 const FEW_INSTALLS = 1000;
+const CLAUDE_AI = 'https://claude.ai';
 
 function activate(context) {
   const output = vscode.window.createOutputChannel('Skillsinator');
@@ -177,7 +179,8 @@ function activate(context) {
       fewInstalls: target.installs != null && target.installs < FEW_INSTALLS,
       installedIn: [...scopes].map(s => (s === 'user' ? 'all projects' : 'this project')),
       review: r && Object.assign({}, r, { sizeText: formatBytes(r.totalBytes) }),
-      audit: target.audit
+      audit: target.audit,
+      canPackage: !!r
     };
     if (target.kind === 'remote') {
       // A scope is done only if the skill there already reaches every agent
@@ -390,6 +393,48 @@ function activate(context) {
     }
   }
 
+  // ---- Package for claude.ai ------------------------------------------
+  // claude.ai can't be written to from here, so the skill goes into a zip in
+  // Downloads for the user to upload. Same review and same kind of
+  // confirmation as Install; nothing is written without an OK.
+  const downloadsDir = () => path.join(os.homedir(), 'Downloads');
+
+  async function packageForClaudeAi(target) {
+    const folder = target.kind === 'remote' ? target.folder : target.skill && target.skill.folder;
+    if (!target.review || !folder) return;
+    const r = target.review;
+    const audited = flaggedText(target.audit);
+    const flagged = (audited ? 'skills.sh security audits flag it: ' + audited + '.\n\n' : '') + warningsText(r);
+    const ask = flagged ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+    const pick = await ask(
+      'Package ' + target.name + ' for claude.ai?',
+      {
+        modal: true,
+        detail: flagged + 'Saves ' + target.name + '.zip to your Downloads folder, for you to upload in claude.ai. Nothing is installed here.'
+      },
+      'Package'
+    );
+    if (pick !== 'Package') return;
+    let file;
+    try {
+      // The download may have been cleared if another skill was opened meanwhile.
+      if (!fs.existsSync(path.join(folder, 'SKILL.md'))) throw new Error('its files are no longer here. Open it again and retry');
+      file = saveZip(downloadsDir(), target.name, zipSkill(folder, target.name));
+    } catch (e) {
+      vscode.window.showErrorMessage("Couldn't package " + target.name + ': ' + e.message + '.');
+      return;
+    }
+    output.appendLine('Packaged ' + target.name + ' for claude.ai: ' + file);
+    const partly = r.codeFiles.length || r.downloads.length ? ' Some parts may not run in claude.ai.' : '';
+    const next = await vscode.window.showInformationMessage(
+      path.basename(file) + ' saved to Downloads. In claude.ai: Explore → Plugins → Add → Upload plugin.' + partly,
+      'Show in folder',
+      'Open claude.ai'
+    );
+    if (next === 'Show in folder') vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(file));
+    else if (next === 'Open claude.ai') vscode.env.openExternal(vscode.Uri.parse(CLAUDE_AI));
+  }
+
   async function remove(skill) {
     if (skill.synced) return;
     if (skill.scope === 'project' && !trusted()) return needTrust();
@@ -454,6 +499,9 @@ function activate(context) {
     switch (msg.type) {
       case 'install':
         if (target.kind === 'remote' && (msg.scope === 'user' || msg.scope === 'project')) install(target, msg.scope);
+        break;
+      case 'packageForClaudeAi':
+        packageForClaudeAi(target);
         break;
       case 'retry':
         if (target.kind === 'remote') reviewRemote(target);
@@ -606,13 +654,29 @@ function activate(context) {
     vscode.commands.registerCommand('skillsinator.openResult', node => {
       if (node && node.result) showRemote(node.result);
     }),
+    // From a search result: download and review it first, as for Install.
+    // From an installed skill: review the installed copy. Either way the
+    // Details panel shows the review behind the confirmation.
+    vscode.commands.registerCommand('skillsinator.packageForClaudeAi', async node => {
+      if (node && node.result) {
+        await showRemote(node.result);
+        const t = panel.target;
+        if (t && t.kind === 'remote' && t.phase === 'ready') return packageForClaudeAi(t);
+        return;
+      }
+      return withSkill(async skill => {
+        showInstalled(skill);
+        const t = panel.target;
+        if (t && t.phase === 'ready') return packageForClaudeAi(t);
+      })(node);
+    }),
     vscode.commands.registerCommand('skillsinator.openOnSkillsSh', node => {
       if (node && node.result) vscode.env.openExternal(vscode.Uri.parse(skillsShUrl(node.result.source, node.result.name)));
     })
   );
 
   // For tests.
-  return { tree, panel, find, install, remove, showRemote, showInstalled, setMode };
+  return { tree, panel, find, install, remove, packageForClaudeAi, showRemote, showInstalled, setMode };
 }
 
 function deactivate() {}

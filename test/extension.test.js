@@ -394,3 +394,97 @@ test("the list adds other agents' skills from the CLI, names their agents, and r
   assert.strictEqual(lastPosted().canInstallUser, true);
   listing.user = [];
 });
+
+// Reads a zip's names and stored contents (deflate or none), from its
+// central directory, so the tests check what an unzip tool would see.
+function readZip(file) {
+  const zlib = require('zlib');
+  const buf = fs.readFileSync(file);
+  const end = buf.length - 22;
+  assert.strictEqual(buf.readUInt32LE(end), 0x06054b50, 'end record');
+  const count = buf.readUInt16LE(end + 10);
+  let p = buf.readUInt32LE(end + 16);
+  const entries = {};
+  for (let i = 0; i < count; i++) {
+    assert.strictEqual(buf.readUInt32LE(p), 0x02014b50, 'central entry');
+    const method = buf.readUInt16LE(p + 10);
+    const size = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const at = buf.readUInt32LE(p + 42);
+    const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
+    const start = at + 30 + buf.readUInt16LE(at + 26) + buf.readUInt16LE(at + 28);
+    const raw = buf.subarray(start, start + size);
+    entries[name] = method === 8 ? zlib.inflateRawSync(raw).toString() : raw.toString();
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return entries;
+}
+
+test('Package for claude.ai: asks first, zips the folder at the top without .git, never overwrites', async () => {
+  const downloads = path.join(home, 'Downloads');
+  const delta = path.join(home, '.claude/skills/delta');
+  write(path.join(delta, 'SKILL.md'), skillMd('delta', 'Delta.'));
+  write(path.join(delta, 'reference/notes.md'), 'Notes.');
+  write(path.join(delta, '.git/config'), '[core]');
+  write(path.join(delta, '.gitignore'), 'tmp/');
+  state.commands['skillsinator.showInstalled']();
+  state.commands['skillsinator.refresh']();
+  await wait(30);
+  const skill = api.tree.skills.find(s => s.name === 'delta' && s.folder === delta);
+  assert.ok(skill);
+
+  // Cancel at the confirmation: nothing is written, not even the folder.
+  await state.commands['skillsinator.packageForClaudeAi']({ kind: 'skill', skill });
+  let ask = state.messages.pop();
+  assert.strictEqual(ask.text, 'Package delta for claude.ai?');
+  assert.strictEqual(ask.opts.modal, true);
+  assert.deepStrictEqual(ask.buttons, ['Package']);
+  assert.ok(!fs.existsSync(downloads), 'cancelling writes nothing');
+  // The Details panel shows the review behind the question.
+  assert.strictEqual(lastPosted().name, 'delta');
+  assert.strictEqual(lastPosted().canPackage, true);
+
+  // A file of the user's own with that name is left alone.
+  write(path.join(downloads, 'delta.zip'), 'mine');
+  state.answers.push('Package');
+  const panel = state.panels[state.panels.length - 1];
+  panel.receive({ type: 'packageForClaudeAi' });
+  await wait(20);
+  const done = state.messages.pop();
+  assert.strictEqual(done.text, 'delta-2.zip saved to Downloads. In claude.ai: Explore → Plugins → Add → Upload plugin.');
+  assert.deepStrictEqual(done.buttons, ['Show in folder', 'Open claude.ai']);
+  assert.strictEqual(fs.readFileSync(path.join(downloads, 'delta.zip'), 'utf8'), 'mine');
+
+  const zip = readZip(path.join(downloads, 'delta-2.zip'));
+  assert.ok(Object.keys(zip).every(n => n.startsWith('delta/')), 'one folder at the top');
+  assert.strictEqual(zip['delta/SKILL.md'], skillMd('delta', 'Delta.'));
+  assert.strictEqual(zip['delta/reference/notes.md'], 'Notes.');
+  assert.ok(!Object.keys(zip).some(n => /(^|\/)\.git/.test(n)), 'no .git files');
+
+  // Again: -3, and the earlier zips are untouched. Open claude.ai opens it.
+  state.answers.push('Package', 'Open claude.ai');
+  panel.receive({ type: 'packageForClaudeAi' });
+  await wait(20);
+  assert.match(state.messages.pop().text, /^delta-3\.zip saved/);
+  assert.deepStrictEqual(fs.readdirSync(downloads).sort(), ['delta-2.zip', 'delta-3.zip', 'delta.zip']);
+  assert.strictEqual(state.external[state.external.length - 1], 'https://claude.ai');
+});
+
+test('Package for claude.ai from a search result reviews the download first and warns about scripts', async () => {
+  const downloads = path.join(home, 'Downloads');
+  const runs = calls.length;
+  state.answers.push('Package');
+  await state.commands['skillsinator.packageForClaudeAi']({ kind: 'result', result: { name: 'grilling', source: 'mattpocock/skills', installs: 400 } });
+  await wait(20);
+  assert.strictEqual(calls[runs].cmd, 'git', 'downloaded for review, as for Install');
+  const done = state.messages.pop();
+  const ask = state.messages.pop();
+  assert.strictEqual(ask.kind, 'warning');
+  assert.match(ask.opts.detail, /1 file that can run code/);
+  assert.strictEqual(done.text, 'grilling.zip saved to Downloads. In claude.ai: Explore → Plugins → Add → Upload plugin. Some parts may not run in claude.ai.');
+  const zip = readZip(path.join(downloads, 'grilling.zip'));
+  assert.deepStrictEqual(Object.keys(zip).sort(), ['grilling/', 'grilling/SKILL.md', 'grilling/run.sh']);
+  assert.ok(!calls.slice(runs).some(c => c.cmd === 'npx'), 'packaging installs nothing');
+});

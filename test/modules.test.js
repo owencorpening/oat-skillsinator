@@ -249,3 +249,17 @@ test("other agents' skills: the CLI listing is checked, matched by real path, an
   assert.deepStrictEqual(cli.listArgs({ scope: 'user' }).slice(2), ['ls', '--json', '-g']);
   assert.deepStrictEqual(cli.removeArgs({ skill: 'x', scope: 'project', everyAgent: true }).slice(2), ['remove', 'x', '-y']);
 });
+
+test('claude.ai zip: CRC matches zlib, and saveZip never overwrites', () => {
+  const zlib = require('zlib');
+  const { crc32, saveZip } = require('../src/claudezip');
+  for (const s of ['', 'a', 'SKILL.md', 'x'.repeat(10000)]) assert.strictEqual(crc32(Buffer.from(s)), zlib.crc32(Buffer.from(s)));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-zip-'));
+  made.push(dir);
+  fs.writeFileSync(path.join(dir, 'x.zip'), 'old');
+  fs.writeFileSync(path.join(dir, 'x-2.zip'), 'old2');
+  assert.strictEqual(path.basename(saveZip(dir, 'x', Buffer.from('new'))), 'x-3.zip');
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'x.zip'), 'utf8'), 'old');
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'x-2.zip'), 'utf8'), 'old2');
+  assert.strictEqual(path.basename(saveZip(dir, 'y', Buffer.from('new'))), 'y.zip');
+});
