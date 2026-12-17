@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The project install button names the folder: **Install for my-app only**, and the confirmation says the same. With several folders open in one window, only **Install for all projects** is offered, with a note saying why; before, "this project" quietly meant the first folder.
+
 ## 0.2.0
 
 - Package for claude.ai: in Details, or from the right-click menu on a skill or a search result. After the same review and a confirmation, it saves the skill as `<name>.zip` in Downloads, the skill's folder at the top and no version control files, for claude.ai's **Explore → Plugins → Add → Upload plugin**. It never overwrites a file: a name that's taken gets `-2`, `-3` and so on. The message after it notes when some parts may not run in claude.ai.

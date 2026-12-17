@@ -311,7 +311,7 @@ test('Change Agents… picks the agents, keeps the choice, and the CLI exit code
   assert.deepStrictEqual(flags(npx.args), ['cursor', 'codex']);
   assert.strictEqual(npx.cwd, project);
   const done = state.messages.pop();
-  assert.match(done.text, /Installed grilling for this project .*Start a new session in Cursor and Codex/);
+  assert.match(done.text, /Installed grilling for skillsinator-project-\w+ only\. Start a new session in Cursor and Codex/);
   assert.deepStrictEqual(done.buttons, []);
 
   // A failed run is reported as a failure.
@@ -487,4 +487,30 @@ test('Package for claude.ai from a search result reviews the download first and 
   const zip = readZip(path.join(downloads, 'grilling.zip'));
   assert.deepStrictEqual(Object.keys(zip).sort(), ['grilling/', 'grilling/SKILL.md', 'grilling/run.sh']);
   assert.ok(!calls.slice(runs).some(c => c.cmd === 'npx'), 'packaging installs nothing');
+});
+
+test('with several folders open, only all-projects installs are offered; one folder names the button', async () => {
+  const one = state.workspaceFolders;
+  await api.showRemote({ name: 'grilling', source: 'mattpocock/skills', installs: 400 });
+  await wait(20);
+  assert.strictEqual(lastPosted().projectName, path.basename(project));
+
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-other-'));
+  state.workspaceFolders = [...one, { uri: { fsPath: other, scheme: 'file' } }];
+  try {
+    await api.showRemote({ name: 'omega', source: 'someone/skills', installs: 5000 });
+    await wait(20);
+    const s = lastPosted();
+    assert.strictEqual(s.canInstallProject, false);
+    assert.match(s.note, /^Several folders are open/);
+    // Even if asked, nothing is installed into the first folder.
+    const runs = calls.length;
+    const asked = state.messages.length;
+    await api.install(api.panel.target, 'project');
+    assert.strictEqual(calls.length, runs);
+    assert.strictEqual(state.messages.length, asked);
+  } finally {
+    state.workspaceFolders = one;
+    fs.rmSync(other, { recursive: true, force: true });
+  }
 });
