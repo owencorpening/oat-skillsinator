@@ -1,11 +1,22 @@
 name: Release
 
-# Runs on a version tag (v0.2.0 and so on), nowhere else. It checks the tag
-# against package.json, runs the tests, builds one .vsix and publishes that
-# same file to the Visual Studio Marketplace and Open VSX.
+# Runs on a version tag (v0.2.0 and so on). It checks the tag against
+# package.json, runs the tests, builds one .vsix and publishes that same file
+# to the Visual Studio Marketplace and Open VSX.
+#
+# It can also be started by hand for a tag that already exists (Actions →
+# Release → Run workflow, or `gh workflow run release.yml -f tag=v0.2.1`), to
+# finish a release one store missed. Each store skips a version it already
+# has, so only the missing one is published.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Version tag to release again, such as v0.2.1'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -26,9 +37,20 @@ jobs:
       # credential, so no VSCE_PAT is stored, and OVSX_PAT only for the first
       # release.
       id-token: write
+    env:
+      # The tag pushed, or the one given when started by hand.
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      - name: Tag is a version tag
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::$TAG is not a version tag like v0.2.1"
+            exit 1
+          fi
       - uses: actions/checkout@v7
         with:
+          # Always the tag itself, never a branch.
+          ref: refs/tags/${{ env.TAG }}
           # Full history, so the private names check reads every commit message.
           fetch-depth: 0
       - uses: actions/setup-node@v7
@@ -36,10 +58,10 @@ jobs:
           node-version: 24
       - name: Tag matches the version in package.json
         run: |
-          tag="${GITHUB_REF_NAME#v}"
+          tag="${TAG#v}"
           v="$(node -p "require('./package.json').version")"
           if [ "$v" != "$tag" ]; then
-            echo "::error file=package.json::version $v does not match tag $GITHUB_REF_NAME"
+            echo "::error file=package.json::version $v does not match tag $TAG"
             exit 1
           fi
       - run: npm test
@@ -59,9 +81,9 @@ jobs:
         run: npx --yes @vscode/vsce@4.1.1 package --out skillsinator.vsix
       # Needs Trusted Publishing set up on the Marketplace for publisher
       # owencorpening, repository owencorpening/oat-skillsinator, workflow
-      # release.yml.
+      # release.yml. --skip-duplicate: a version already there is left as is.
       - name: Publish to the Visual Studio Marketplace
-        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --packagePath skillsinator.vsix
+        run: npx --yes @vscode/vsce@4.1.1 publish --oidc --skip-duplicate --packagePath skillsinator.vsix
       # Open VSX registers a trusted publisher only for an extension that
       # already has a version, so the first release uses the OVSX_PAT secret.
       # After it, register the trusted publisher on open-vsx.org
@@ -75,10 +97,10 @@ jobs:
         run: |
           if [ -n "$OVSX_TOKEN" ]; then
             echo "Publishing with the OVSX_PAT secret"
-            OVSX_PAT="$OVSX_TOKEN" npx --yes ovsx@1.4.0 publish skillsinator.vsix
+            OVSX_PAT="$OVSX_TOKEN" npx --yes ovsx@1.4.0 publish --skip-duplicate skillsinator.vsix
           else
             echo "No OVSX_PAT secret: publishing with Trusted Publishing"
-            npx --yes ovsx@1.4.0 publish --trusted-publishing skillsinator.vsix
+            npx --yes ovsx@1.4.0 publish --trusted-publishing --skip-duplicate skillsinator.vsix
           fi
       - uses: actions/upload-artifact@v7
         with:
