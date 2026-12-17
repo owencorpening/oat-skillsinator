@@ -39,7 +39,11 @@ function activate(context) {
     );
     if (pick) vscode.commands.executeCommand('workbench.trust.manage');
   }
-  const whereText = scope => (scope === 'user' ? 'all projects' : 'this project (' + projectName() + ')');
+  // With several folders open, "this project" would quietly mean the first
+  // one, so project installs are offered only when one folder is open.
+  const singleFolder = () => (vscode.workspace.workspaceFolders || []).length === 1;
+  const whereText = scope => (scope === 'user' ? 'all projects' : projectName());
+  const forText = scope => (scope === 'user' ? 'all projects' : projectName() + ' only');
 
   // Other agents' skills, from the skills CLI's own listing: null until it
   // has answered (or if Node isn't installed), so the list shows Claude
@@ -188,10 +192,14 @@ function activate(context) {
       const wanted = agentNames(savedAgents(), true);
       const done = scope => installed.some(s => s.scope === scope && wanted.every(n => inventory.agentsOf(s).includes(n)));
       state.canInstallUser = !!r && !done('user');
-      state.canInstallProject = !!r && !!projectRoot() && !done('project') && trusted();
+      state.projectName = projectName();
+      state.canInstallProject = !!r && !!projectRoot() && singleFolder() && !done('project') && trusted();
       if (r && !state.canInstallUser && !state.canInstallProject) state.note = 'Already installed everywhere it can go.';
-      if (r && projectRoot() && !trusted() && !done('project')) {
-        state.note = 'Installing into this project needs a trusted folder (Restricted Mode is on).';
+      if (r && projectRoot() && singleFolder() && !trusted() && !done('project')) {
+        state.note = 'Installing into ' + projectName() + ' only needs a trusted folder (Restricted Mode is on).';
+      }
+      if (r && projectRoot() && !singleFolder() && state.canInstallUser) {
+        state.note = 'Several folders are open, so skills install for all projects. To install into one project only, open just that folder.';
       }
     } else {
       state.installedFolder = target.skill.folder;
@@ -319,10 +327,11 @@ function activate(context) {
   }
 
   async function install(target, scope) {
+    if (scope === 'project' && !singleFolder()) return;
     if (scope === 'project' && !trusted()) return needTrust();
     const cwd = scope === 'user' ? os.homedir() : projectRoot();
     if (!cwd) return;
-    const where = whereText(scope);
+    const where = forText(scope);
     const audited = flaggedText(target.audit);
     const flagged = (audited ? 'skills.sh security audits flag it: ' + audited + '.\n\n' : '') + warningsText(target.review);
     const ask = flagged ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;

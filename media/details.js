@@ -147,7 +147,7 @@
 
     const actions = el('div', { cls: 'actions' });
     if (s.canInstallUser) actions.append(button('Install for all projects', 'install', 'primary', { scope: 'user' }));
-    if (s.canInstallProject) actions.append(button('Install for this project', 'install', s.canInstallUser ? 'secondary' : 'primary', { scope: 'project' }));
+    if (s.canInstallProject) actions.append(button('Install for ' + s.projectName + ' only', 'install', s.canInstallUser ? 'secondary' : 'primary', { scope: 'project' }));
     if (s.canPackage) actions.append(button('Package for claude.ai', 'packageForClaudeAi'));
     if (r) actions.append(button('Open SKILL.md', 'openSkillMd'));
     if (s.installedFolder) actions.append(button('Reveal folder', 'reveal'));
