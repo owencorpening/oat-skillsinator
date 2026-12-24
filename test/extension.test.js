@@ -514,3 +514,109 @@ test('with several folders open, only all-projects installs are offered; one fol
     fs.rmSync(other, { recursive: true, force: true });
   }
 });
+
+// Opens these folders in the window for the length of fn, telling the
+// extension as VS Code does when folders are added or removed.
+async function withFolders(folders, fn) {
+  const before = state.workspaceFolders;
+  const open = async f => {
+    state.workspaceFolders = f;
+    state.watched = [];
+    state.foldersChanged();
+    await wait(600);
+  };
+  try {
+    await open(folders && folders.map(p => ({ name: path.basename(p), uri: { fsPath: p, scheme: 'file' } })));
+    await fn(state.treeView.provider);
+  } finally {
+    await open(before);
+  }
+}
+const groupLabels = provider => provider.getChildren().map(g => provider.getTreeItem(g).label);
+const skillsIn = (provider, group) => provider.getChildren(group).flatMap(s => provider.getChildren(s));
+
+test('groups follow the open folders: none, one, two, and two with the same name', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-folders-'));
+  const [web, api2, empty, workApp, homeApp] = ['web', 'api', 'empty', 'work/app', 'home/app'].map(d => path.join(base, d));
+  fs.mkdirSync(empty, { recursive: true });
+  for (const d of [web, api2, workApp, homeApp]) write(path.join(d, '.claude/skills/shared/SKILL.md'), skillMd('shared', 'In ' + d));
+  try {
+    await withFolders(null, p => assert.deepStrictEqual(groupLabels(p), ['All projects']));
+    // One folder keeps its heading, with or without skills.
+    await withFolders([web], p => assert.deepStrictEqual(groupLabels(p), ['All projects', 'This project']));
+    await withFolders([empty], p => assert.deepStrictEqual(groupLabels(p), ['All projects', 'This project']));
+
+    // Several: one group for each folder that has skills, all of them watched.
+    await withFolders([web, empty, api2], p => {
+      assert.deepStrictEqual(groupLabels(p), ['All projects', 'web', 'api']);
+      const groups = p.getChildren().slice(1);
+      assert.deepStrictEqual(groups.map(g => skillsIn(p, g).map(n => n.skill.root)), [[web], [api2]]);
+      const nodes = groups.flatMap(g => skillsIn(p, g));
+      assert.strictEqual(new Set(nodes.map(n => p.getTreeItem(n).id)).size, 2, 'ids differ between folders');
+      assert.deepStrictEqual(p.getParent(p.getParent(nodes[1])), groups[1]);
+      for (const d of [web, empty, api2]) assert.ok(state.watched.some(w => w.startsWith(d + path.sep)), d + ' is watched');
+    });
+
+    await withFolders([workApp, homeApp], p => {
+      assert.deepStrictEqual(groupLabels(p), ['All projects', 'app (work)', 'app (home)']);
+    });
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('every action on a skill in the second folder uses that folder', async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-second-'));
+  const [first, second] = ['first', 'second'].map(d => path.join(base, d));
+  for (const d of [first, second]) {
+    write(path.join(d, '.claude/skills/tool/SKILL.md'), skillMd('tool', 'Tool.'));
+    write(path.join(d, 'skills-lock.json'), JSON.stringify({ skills: { tool: { source: 'someone/skills' } } }));
+    write(path.join(d, '.claude/skills/loose/SKILL.md'), skillMd('loose', 'Loose.'));
+  }
+  try {
+    const lists = listCalls.length;
+    await withFolders([first, second], async p => {
+      // The CLI is asked about each folder.
+      const cwds = listCalls.slice(lists).filter(c => !c.args.includes('-g')).map(c => c.cwd);
+      assert.ok(cwds.includes(first) && cwds.includes(second));
+
+      const nodes = skillsIn(p, p.getChildren()[2]);
+      const tool = nodes.find(n => n.skill.name === 'tool');
+      const loose = nodes.find(n => n.skill.name === 'loose');
+
+      await state.commands['skillsinator.openSkill'](tool);
+      assert.ok(JSON.stringify([state.opened, state.executed]).includes(path.join(second, '.claude/skills/tool/SKILL.md')));
+
+      // Removing through the CLI runs in the second folder and says so.
+      const runs = calls.length;
+      state.answers.push('Remove');
+      const asked = state.messages.length;
+      await api.remove(tool.skill);
+      assert.strictEqual(state.messages[asked].text, 'Remove tool from second?');
+      assert.deepStrictEqual(calls.slice(runs).map(c => [c.cmd, c.cwd]), [['npx', second]]);
+
+      // Moving to the trash takes the second folder's copy.
+      state.answers.push('Remove');
+      await api.remove(loose.skill);
+      assert.strictEqual(state.deleted[state.deleted.length - 1].uri.fsPath, path.join(second, '.claude/skills/loose'));
+
+      // The picker names the folder too.
+      state.treeView.visible = false;
+      await state.commands['skillsinator.details']();
+      state.treeView.visible = true;
+      const picked = state.lastQuickPick.items.filter(i => i.label === 'tool').map(i => i.description);
+      assert.deepStrictEqual(picked, ['first', 'second']);
+
+      // No action runs in an untrusted window.
+      state.trusted = false;
+      const n = calls.length;
+      await api.remove(tool.skill);
+      assert.match(state.messages.pop().text, /needs a trusted folder/);
+      assert.strictEqual(calls.length, n);
+      state.trusted = true;
+    });
+  } finally {
+    state.trusted = true;
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});

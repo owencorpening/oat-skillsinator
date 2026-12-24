@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With several folders open in one window, the Skills view shows a group for each folder that has skills, named after it (two folders with the same name also show where they are), and removing a skill acts on the folder it's listed under. Before, only the first folder's skills were listed. With one folder open, nothing changes.
+
 ## 0.2.1
 
 - The project install button names the folder: **Install for my-app only**, and the confirmation says the same. With several folders open in one window, only **Install for all projects** is offered, with a note saying why; before, "this project" quietly meant the first folder.

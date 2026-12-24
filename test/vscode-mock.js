@@ -15,6 +15,7 @@ const state = {
   opened: [],
   external: [],
   deleted: [],
+  watched: [], // folders given a file watcher
   settings: {}, // skillsinator.* settings
   picks: [] // queued replies for showQuickPick
 };
@@ -126,9 +127,10 @@ const vscode = {
     onDidGrantWorkspaceTrust: () => ({ dispose() {} }),
     createFileSystemWatcher(pattern) {
       const noop = () => ({ dispose() {} });
+      state.watched.push(pattern.base.fsPath);
       return { pattern, onDidCreate: noop, onDidChange: noop, onDidDelete: noop, dispose() {} };
     },
-    onDidChangeWorkspaceFolders: () => ({ dispose() {} }),
+    onDidChangeWorkspaceFolders: fn => { state.foldersChanged = fn; return { dispose() {} }; },
     getConfiguration: section => ({
       get: key => state.settings[section + '.' + key],
       update: (key, value) => { state.settings[section + '.' + key] = value; return Promise.resolve(); }

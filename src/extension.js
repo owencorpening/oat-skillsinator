@@ -11,7 +11,7 @@ const { search, formatInstalls, skillsShUrl, REPO_RE } = require('./search');
 const cli = require('./cli');
 const { AGENTS, COMMON_COUNT, cleanAgents, agentNames } = require('./agents');
 const { fetchAudit, flaggedText } = require('./audit');
-const { SkillsTree } = require('./tree');
+const { SkillsTree, labelFolders } = require('./tree');
 const { DetailsPanel } = require('./details');
 const { zipSkill, saveZip } = require('./claudezip');
 
@@ -24,6 +24,11 @@ function activate(context) {
   // Downloads left by an earlier session (VS Code closed mid-review).
   fs.rmSync(reviewsRoot, { recursive: true, force: true });
 
+  // Every open folder on this computer: { root, label }.
+  const openFolders = () => labelFolders((vscode.workspace.workspaceFolders || [])
+    .filter(f => f.uri.scheme === 'file')
+    .map(f => ({ root: f.uri.fsPath, name: f.name || path.basename(f.uri.fsPath) })));
+  // The project to install into. Only for when a single folder is open.
   const projectRoot = () => {
     const f = vscode.workspace.workspaceFolders;
     return f && f.length && f[0].uri.scheme === 'file' ? f[0].uri.fsPath : undefined;
@@ -42,18 +47,25 @@ function activate(context) {
   // With several folders open, "this project" would quietly mean the first
   // one, so project installs are offered only when one folder is open.
   const singleFolder = () => (vscode.workspace.workspaceFolders || []).length === 1;
-  const whereText = scope => (scope === 'user' ? 'all projects' : projectName());
+  // Where an installed skill is: always the folder it is listed under.
+  const folderLabel = root => (openFolders().find(f => f.root === root) || { label: path.basename(root) }).label;
+  const whereText = skill => (skill.scope === 'user' ? 'all projects' : folderLabel(skill.root));
+  // The same in the picker and in Details, where one open folder is "this project".
+  const placeText = skill => (skill.scope === 'project' && singleFolder() ? 'this project' : whereText(skill));
   const forText = scope => (scope === 'user' ? 'all projects' : projectName() + ' only');
 
   // Other agents' skills, from the skills CLI's own listing: null until it
   // has answered (or if Node isn't installed), so the list shows Claude
   // Code's skills straight away and adds the rest when they arrive.
-  const listing = { user: null, project: null, root: undefined };
+  const listing = { user: null, projects: new Map() }; // projects: by folder
   const tree = new SkillsTree(() => {
-    let skills = inventory.listSkills({ projectRoot: projectRoot() });
+    const folders = openFolders();
+    let skills = inventory.listSkills({ projectRoots: folders.map(f => f.root) });
     if (listing.user) skills = inventory.mergeAgentListing(skills, listing.user, 'user');
-    if (listing.project && listing.root === projectRoot()) skills = inventory.mergeAgentListing(skills, listing.project, 'project');
-    return { skills, hasProject: !!projectRoot() };
+    for (const { root } of folders) {
+      if (listing.projects.has(root)) skills = inventory.mergeAgentListing(skills, listing.projects.get(root), 'project', root);
+    }
+    return { skills, folders, several: (vscode.workspace.workspaceFolders || []).length > 1 };
   });
 
   let listingRun = null;
@@ -67,11 +79,9 @@ function activate(context) {
       return listingRun;
     }
     listingRun = (async () => {
-      const root = projectRoot();
-      const scopes = [['user', os.homedir()]];
-      if (root && trusted()) scopes.push(['project', root]);
-      else listing.project = null;
-      for (const [scope, cwd] of scopes) {
+      const roots = trusted() ? openFolders().map(f => f.root) : [];
+      for (const root of listing.projects.keys()) if (!roots.includes(root)) listing.projects.delete(root);
+      for (const [scope, cwd] of [['user', os.homedir()], ...roots.map(root => ['project', root])]) {
         let parsed = null;
         try {
           const res = await cli.run('npx', cli.listArgs({ scope }), { cwd, timeoutMs: 60000 });
@@ -87,12 +97,13 @@ function activate(context) {
           }
         }
         if (parsed) {
-          listing[scope] = parsed;
-          if (scope === 'project') listing.root = root;
+          if (scope === 'user') listing.user = parsed;
+          else listing.projects.set(cwd, parsed);
         }
+        // Each folder is one run of the CLI, so show what is known so far.
+        tree.refresh();
+        rerender();
       }
-      tree.refresh();
-      rerender();
     })().finally(() => {
       listingRun = null;
       if (listingAgain) {
@@ -127,7 +138,7 @@ function activate(context) {
   let watchers = [];
   const watch = () => {
     watchers.forEach(w => w.dispose());
-    const dirs = [inventory.userSkillsDir(), inventory.projectSkillsDir(projectRoot())].filter(Boolean);
+    const dirs = [inventory.userSkillsDir(), ...openFolders().map(f => inventory.projectSkillsDir(f.root))];
     watchers = dirs.map(dir => {
       const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(dir), '**/SKILL.md'));
       w.onDidCreate(refreshSoon);
@@ -170,7 +181,6 @@ function activate(context) {
 
   function stateFor(target) {
     const installed = installedMatches(target);
-    const scopes = new Set(installed.map(s => s.scope));
     const r = target.review;
     const state = {
       phase: target.phase,
@@ -181,7 +191,7 @@ function activate(context) {
       source: target.source,
       installsText: formatInstalls(target.installs),
       fewInstalls: target.installs != null && target.installs < FEW_INSTALLS,
-      installedIn: [...scopes].map(s => (s === 'user' ? 'all projects' : 'this project')),
+      installedIn: [...new Set(installed.map(placeText))],
       review: r && Object.assign({}, r, { sizeText: formatBytes(r.totalBytes) }),
       audit: target.audit,
       canPackage: !!r
@@ -215,7 +225,7 @@ function activate(context) {
     const t = panel.target;
     if (t.kind === 'installed') {
       // Follow the skill if it was removed or reinstalled.
-      const now = tree.skills.find(s => s.folder === t.skill.folder);
+      const now = tree.skills.find(s => s.folder === t.skill.folder && s.scope === t.skill.scope && s.root === t.skill.root);
       if (!now) {
         t.phase = 'error';
         t.error = t.name + ' is no longer installed.';
@@ -447,7 +457,7 @@ function activate(context) {
   async function remove(skill) {
     if (skill.synced) return;
     if (skill.scope === 'project' && !trusted()) return needTrust();
-    const where = whereText(skill.scope);
+    const where = whereText(skill);
     const useCli = !!skill.source && skill.name === path.basename(skill.folder);
     let args;
     if (useCli) {
@@ -466,7 +476,7 @@ function activate(context) {
     if (pick !== 'Remove') return;
     try {
       if (args) {
-        const cwd = skill.scope === 'user' ? os.homedir() : projectRoot();
+        const cwd = skill.scope === 'user' ? os.homedir() : skill.root;
         output.appendLine('$ ' + cli.display('npx', args) + '   (in ' + cwd + ')');
         await vscode.window.withProgress(
           { location: vscode.ProgressLocation.Notification, title: 'Removing ' + skill.name },
@@ -628,7 +638,7 @@ function activate(context) {
   // ---- Commands ---------------------------------------------------------
   const skillOf = node => (node && node.skill) || undefined;
   const pickInstalled = async () => {
-    const items = tree.skills.map(s => ({ label: s.name, description: s.scope === 'user' ? 'all projects' : 'this project', detail: s.description, skill: s }));
+    const items = tree.skills.map(s => ({ label: s.name, description: placeText(s), detail: s.description, skill: s }));
     const pick = await vscode.window.showQuickPick(items, { title: 'Choose a skill', matchOnDetail: true });
     return pick && pick.skill;
   };
