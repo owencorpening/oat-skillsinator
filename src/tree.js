@@ -1,7 +1,8 @@
-// The Installed view: skills grouped by where they apply (all projects or
-// this project), then by where they came from.
+// The Installed view: skills grouped by where they apply (all projects, this
+// project, or each open folder when there are several), then by where they came from.
 
 const vscode = require('vscode');
+const path = require('path');
 const { formatInstalls } = require('./search');
 const { agentsOf } = require('./inventory');
 
@@ -12,10 +13,20 @@ function agentsText(skill) {
   return a[0] + ' +' + (a.length - 1);
 }
 
-const GROUPS = {
-  user: { label: 'All projects', tooltip: 'User skills, in every project' },
-  project: { label: 'This project', tooltip: "This project's skills, for every agent" }
-};
+// Folders by name, each with a label that tells it apart: two folders called
+// app become "app (work)" and "app (home)", with as much of the path as it takes.
+function labelFolders(folders) {
+  const parents = f => path.dirname(f.root).split(path.sep).filter(Boolean);
+  return folders.map(f => {
+    const same = folders.filter(o => o !== f && o.name === f.name);
+    if (!same.length) return { root: f.root, label: f.name };
+    const tail = (o, n) => parents(o).slice(-n).join('/');
+    const longest = Math.max(...[f, ...same].map(o => parents(o).length));
+    let n = 1;
+    while (n < longest && same.some(o => tail(o, n) === tail(f, n))) n++;
+    return { root: f.root, label: f.name + ' (' + (tail(f, n) || path.sep) + ')' };
+  });
+}
 
 const SYNCED = 'synced';
 const UNKNOWN = 'unknown';
@@ -32,12 +43,17 @@ function sourceOrder(a, b) {
   return rank(a) - rank(b) || a.localeCompare(b);
 }
 
+// Part of an item's id: the same skill can be in two open folders.
+const where = ({ scope, root }) => (scope === 'project' ? 'project:' + root : scope);
+
 class SkillsTree {
   constructor(load) {
-    this.load = load; // () => { skills, hasProject }
+    // () => { skills, folders: [{ root, label }], several }: the open folders,
+    // and whether the window has more than one.
+    this.load = load;
     this.emitter = new vscode.EventEmitter();
     this.onDidChangeTreeData = this.emitter.event;
-    this.state = { skills: [], hasProject: false };
+    this.state = { skills: [], folders: [], several: false };
     // 'installed' or 'search': which list the view shows.
     this.mode = 'installed';
     this.query = '';
@@ -68,8 +84,22 @@ class SkillsTree {
     return this.state.skills;
   }
 
-  inScope(scope) {
-    return this.state.skills.filter(s => s.scope === scope);
+  // The skills under one heading: a scope, and for a project its folder.
+  inGroup({ scope, root }) {
+    return this.state.skills.filter(s => s.scope === scope && s.root === root);
+  }
+
+  group(scope, root) {
+    return scope === 'project' ? { kind: 'group', scope, root } : { kind: 'group', scope };
+  }
+
+  // The heading over a skill or group: "This project" while only one folder is
+  // open, the folder's name when there are several.
+  groupLabel({ scope, root }) {
+    if (scope === 'user') return 'All projects';
+    if (!this.state.several) return 'This project';
+    const folder = this.state.folders.find(f => f.root === root);
+    return folder ? folder.label : path.basename(root);
   }
 
   getChildren(element) {
@@ -79,16 +109,17 @@ class SkillsTree {
     }
     if (!element) {
       // Nothing installed anywhere: return no items, so the welcome view shows.
-      if (!this.state.skills.length && !this.state.hasProject) return [];
-      const scopes = this.state.hasProject ? ['user', 'project'] : ['user'];
-      return scopes.map(scope => ({ kind: 'group', scope }));
+      if (!this.state.skills.length && !this.state.folders.length) return [];
+      const folders = this.state.folders.map(f => this.group('project', f.root))
+        .filter(g => !this.state.several || this.inGroup(g).length);
+      return [this.group('user'), ...folders];
     }
     if (element.kind === 'group') {
-      const keys = [...new Set(this.inScope(element.scope).map(sourceKey))].sort(sourceOrder);
-      return keys.map(source => ({ kind: 'source', scope: element.scope, source }));
+      const keys = [...new Set(this.inGroup(element).map(sourceKey))].sort(sourceOrder);
+      return keys.map(source => ({ ...this.group(element.scope, element.root), kind: 'source', source }));
     }
     if (element.kind === 'source') {
-      return this.inScope(element.scope)
+      return this.inGroup(element)
         .filter(s => sourceKey(s) === element.source)
         .map(skill => ({ kind: 'skill', skill }));
     }
@@ -97,28 +128,31 @@ class SkillsTree {
 
   // Needed for reveal(): skill -> source group -> scope group.
   getParent(element) {
-    if (element.kind === 'skill') return { kind: 'source', scope: element.skill.scope, source: sourceKey(element.skill) };
-    if (element.kind === 'source') return { kind: 'group', scope: element.scope };
+    if (element.kind === 'skill') {
+      return { ...this.group(element.skill.scope, element.skill.root), kind: 'source', source: sourceKey(element.skill) };
+    }
+    if (element.kind === 'source') return this.group(element.scope, element.root);
     return undefined;
   }
 
   getTreeItem(element) {
     if (element.kind === 'result') return this.resultItem(element.result);
     if (element.kind === 'group') {
-      const count = this.state.skills.filter(s => s.scope === element.scope).length;
-      const item = new vscode.TreeItem(GROUPS[element.scope].label, vscode.TreeItemCollapsibleState.Expanded);
-      item.id = 'group:' + element.scope;
+      const count = this.inGroup(element).length;
+      const item = new vscode.TreeItem(this.groupLabel(element), vscode.TreeItemCollapsibleState.Expanded);
+      item.id = 'group:' + where(element);
       item.description = count ? String(count) : 'none';
-      item.tooltip = GROUPS[element.scope].tooltip;
+      item.tooltip = element.scope === 'user' ? 'User skills, in every project'
+        : this.state.several ? 'Skills in ' + element.root + ', for every agent' : "This project's skills, for every agent";
       item.contextValue = 'group';
       return item;
     }
     if (element.kind === 'source') {
-      const count = this.inScope(element.scope).filter(s => sourceKey(s) === element.source).length;
+      const count = this.inGroup(element).filter(s => sourceKey(s) === element.source).length;
       const label = element.source === SYNCED ? 'Synced from your Claude account'
         : element.source === UNKNOWN ? 'Source not recorded' : element.source;
       const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.Collapsed);
-      item.id = 'source:' + element.scope + ':' + element.source;
+      item.id = 'source:' + where(element) + ':' + element.source;
       item.description = String(count);
       item.iconPath = new vscode.ThemeIcon(element.source === SYNCED ? 'cloud' : element.source === UNKNOWN ? 'question' : 'github');
       item.tooltip = element.source === SYNCED ? 'Kept in step with the skills in your Claude account'
@@ -129,7 +163,7 @@ class SkillsTree {
     }
     const s = element.skill;
     const item = new vscode.TreeItem(s.name, vscode.TreeItemCollapsibleState.None);
-    item.id = 'skill:' + s.scope + ':' + s.folder;
+    item.id = 'skill:' + where(s) + ':' + s.folder;
     item.iconPath = new vscode.ThemeIcon(s.manualOnly ? 'terminal' : 'book');
     item.description = agentsText(s);
     const tip = new vscode.MarkdownString('', false);
@@ -182,4 +216,4 @@ SkillsTree.prototype.resultItem = function (r) {
   return item;
 };
 
-module.exports = { SkillsTree, sourceKey, agentsText };
+module.exports = { SkillsTree, labelFolders, sourceKey, agentsText };

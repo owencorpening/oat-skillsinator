@@ -88,15 +88,17 @@ function projectSkillsDir(root) {
   return root ? path.join(root, '.claude', 'skills') : undefined;
 }
 
-function listSkills({ home = os.homedir(), projectRoot, env = process.env } = {}) {
+// projectRoots: every folder open in the window. A project's skill carries the
+// folder it belongs to as `root`.
+function listSkills({ home = os.homedir(), projectRoots = [], env = process.env } = {}) {
   const roots = [
     { scope: 'user', dir: userSkillsDir(home, env), sources: readSources(path.join(home, '.agents', '.skill-lock.json')) }
   ];
-  if (projectRoot) {
-    roots.push({ scope: 'project', dir: projectSkillsDir(projectRoot), sources: readSources(path.join(projectRoot, 'skills-lock.json')) });
+  for (const projectRoot of projectRoots) {
+    roots.push({ scope: 'project', root: projectRoot, dir: projectSkillsDir(projectRoot), sources: readSources(path.join(projectRoot, 'skills-lock.json')) });
   }
   const skills = [];
-  for (const { scope, dir, sources } of roots) {
+  for (const { scope, root, dir, sources } of roots) {
     for (const { folder, file } of findSkillFolders(dir)) {
       let fm = {};
       try {
@@ -108,6 +110,7 @@ function listSkills({ home = os.homedir(), projectRoot, env = process.env } = {}
       const rel = path.relative(dir, folder);
       skills.push({
         scope,
+        root,
         name,
         description: fm.description || '',
         manualOnly: !!fm.manualOnly,
@@ -153,11 +156,11 @@ function real(p) {
   }
 }
 
-// Adds the CLI's listing for one scope to the Claude Code skills: which agents
+// Adds the CLI's listing for one scope (and, for a project, one folder) to the Claude Code skills: which agents
 // read each skill, and the skills only other agents have. Returns a new list.
-function mergeAgentListing(skills, entries, scope) {
+function mergeAgentListing(skills, entries, scope, root) {
   const out = skills.map(s => Object.assign({}, s));
-  const byPath = new Map(out.filter(s => s.scope === scope).map(s => [real(s.folder), s]));
+  const byPath = new Map(out.filter(s => s.scope === scope && s.root === root).map(s => [real(s.folder), s]));
   for (const e of entries || []) {
     const known = byPath.get(real(e.path));
     if (known) {
@@ -174,6 +177,7 @@ function mergeAgentListing(skills, entries, scope) {
     }
     const s = {
       scope,
+      root,
       name: fm.name || e.name,
       description: fm.description || '',
       manualOnly: !!fm.manualOnly,

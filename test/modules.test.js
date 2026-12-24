@@ -39,7 +39,7 @@ test('inventory lists user and project skills, with sources from the lock files'
   write(path.join(home, '.claude/skills/.trash/1/deleted/SKILL.md'), skillMd('deleted', 'In the trash.'));
   write(path.join(home, '.agents/.skill-lock.json'), JSON.stringify({ skills: { alpha: { source: 'someone/skills' } } }));
   write(path.join(project, '.claude/skills/gamma/SKILL.md'), skillMd('gamma', 'Project skill.'));
-  const skills = inventory.listSkills({ home, projectRoot: project, env: {} });
+  const skills = inventory.listSkills({ home, projectRoots: [project], env: {} });
   assert.deepStrictEqual(skills.map(s => [s.scope, s.name, s.source, s.synced]), [
     ['project', 'gamma', '', false],
     ['user', 'alpha', 'someone/skills', false],
