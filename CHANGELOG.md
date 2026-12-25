@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Checks a `SKILL.md` you're writing: underlines and the Problems panel while you edit, and **Skills: Check Skill Folder…** for a whole folder. Errors are what the Agent Skills specification requires; the rest is marked as advice. Turn it off with `skillsinator.checkSkills`.
 - The review now lists lines that may try to steer the agent against you: telling it to ignore its instructions, hide something from you, send keys or private files somewhere, or act without asking, plus invisible characters, hidden HTML comments that give instructions and long encoded text. Details shows each line with its file, number and reason, and the install confirmation says how many there are. They are possible problems found by simple text patterns: none blocks an install, and finding none doesn't mean a skill is safe. Text files too big to check are named.
 - With several folders open in one window, the Skills view shows a group for each folder that has skills, named after it (two folders with the same name also show where they are), and removing a skill acts on the folder it's listed under. Before, only the first folder's skills were listed. With one folder open, nothing changes.
 

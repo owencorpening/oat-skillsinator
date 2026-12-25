@@ -18,6 +18,7 @@ Browse, review and install agent skills from VS Code, without typing commands: f
 - **Review before you install.** Pick a result to open its Details. Skillsinator downloads the skill and tells you, in plain words, whether it has scripts, mentions downloads or installs, or uses hooks, and whether Claude can start it on its own. It lists lines that may try to steer the agent against you ([how that works](#possible-attempts-to-steer-the-agent)). It also shows the security audits skills.sh publishes for the skill, and points out any that flag it. Nothing in the download runs, and it's deleted when you close Details.
 - **Install with one confirmation.** Choose all projects, or only the folder you have open (the button names it, for example **Install for my-app only**). With several folders open in one window, skills install for all projects; to install into one, open just that folder. A confirmation shows the exact command before anything runs.
 - **Install for other agents too.** Skills install for Claude Code unless you choose otherwise. In the install confirmation, **Change Agents…** lists every agent the skills CLI supports (GitHub Copilot, Cursor, Codex, Gemini CLI, Windsurf and more); tick one or more. Your choice is kept in the `skillsinator.installFor` setting.
+- **Check a skill you're writing.** Open a `SKILL.md` and mistakes are underlined as you type and listed in the Problems panel, each with how to fix it ([what it checks](#check-a-skill-youre-writing)).
 - **Remove** from the right-click menu, again with a confirmation.
 
 Start a new session of your agent after installing, so the skill loads.
@@ -40,6 +41,17 @@ A skill is text your agent follows, so the text itself can be the problem. The r
 Each comes with its file, line number and reason, with invisible characters written out. The install confirmation says how many there are.
 
 These are simple text patterns in English, not a judgement. Many matches are harmless: plenty of good skills say "run it without asking" about something safe. A skill about security may quote an attack to teach the agent about it; it's still listed, and the reason says when the text is in quotation marks. A careful attacker can word things so that nothing matches, so **no matches doesn't mean a skill is safe**. Nothing here blocks an install.
+
+## Check a skill you're writing
+
+An agent doesn't tell you that a skill is badly formed; it may just never use it. Skillsinator checks each `SKILL.md` you open for:
+
+- **Errors, against the [Agent Skills specification](https://agentskills.io/specification):** missing or unreadable frontmatter, a name that breaks the rules or doesn't match its folder, and a missing or too long description.
+- **Advice:** a description that doesn't say when to use the skill, links to files that aren't there, a body over 500 lines, and names or descriptions that Claude's docs don't allow.
+
+To check a whole skill, or a folder of them, right-click it in the Explorer or the Skills view and choose **Check Skill Folder…**, or run **Skills: Check Skill Folder…**.
+
+The checks only read: they never change a file, run anything or send anything. Turn off the checks on open files with the `skillsinator.checkSkills` setting; the command still works. Recent VS Code versions have a few checks of their own for skills, so you may see a problem twice; Skillsinator's say "skill spec" or "skill advice". Every rule, its source and what isn't checked: [docs/skill-checks.md](https://github.com/owencorpening/oat-skillsinator/blob/main/docs/skill-checks.md).
 
 ## For claude.ai users
 

@@ -42,7 +42,10 @@
     "Other",
     "Machine Learning"
   ],
-  "activationEvents": [],
+  "activationEvents": [
+    "onLanguage:markdown",
+    "onLanguage:skill"
+  ],
   "main": "./src/extension.js",
   "scripts": {
     "test": "node --test test/*.test.js",
@@ -83,6 +86,11 @@
     "configuration": {
       "title": "Skillsinator",
       "properties": {
+        "skillsinator.checkSkills": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Check each `SKILL.md` you open against the published rules for skills, and show what it finds as underlines and in the Problems panel. **Skills: Check Skill Folder…** works either way."
+        },
         "skillsinator.installFor": {
           "type": "array",
           "default": [
@@ -285,6 +293,12 @@
         "icon": "$(info)"
       },
       {
+        "command": "skillsinator.check",
+        "title": "Check Skill Folder…",
+        "category": "Skills",
+        "icon": "$(checklist)"
+      },
+      {
         "command": "skillsinator.reveal",
         "title": "Reveal Folder",
         "category": "Skills"
@@ -371,6 +385,11 @@
           "group": "1_open@2"
         },
         {
+          "command": "skillsinator.check",
+          "when": "view == skillsinator.installed && viewItem =~ /^skill/",
+          "group": "1_open@3"
+        },
+        {
           "command": "skillsinator.reveal",
           "when": "view == skillsinator.installed && viewItem =~ /^skill/",
           "group": "2_folder@1"
@@ -404,6 +423,13 @@
           "command": "skillsinator.packageForClaudeAi",
           "when": "view == skillsinator.installed && viewItem == result",
           "group": "2_claude@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "skillsinator.check",
+          "when": "resourceScheme == file && (explorerResourceIsFolder || resourceFilename == SKILL.md)",
+          "group": "7_modification@9"
         }
       ],
       "skillsinator.show": [

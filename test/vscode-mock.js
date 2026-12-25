@@ -17,6 +17,9 @@ const state = {
   deleted: [],
   watched: [], // folders given a file watcher
   settings: {}, // skillsinator.* settings
+  documents: [], // open text documents
+  dialogs: [],
+  on: {}, // workspace event listeners, by a short name
   picks: [] // queued replies for showQuickPick
 };
 
@@ -64,6 +67,8 @@ function quickPick() {
   return qp;
 }
 
+const on = name => fn => { state.on[name] = fn; return { dispose() {} }; };
+
 const vscode = {
   EventEmitter,
   Uri,
@@ -76,6 +81,18 @@ const vscode = {
     appendText(s) { this.value += s.replace(/[\\`*_{}[\]()#+\-.!<>]/g, '\\$&'); return this; }
   },
   RelativePattern: class { constructor(base, pattern) { this.base = base; this.pattern = pattern; } },
+  Range: class { constructor(a, b, c, d) { Object.assign(this, { line: a, start: b, endLine: c, end: d }); } },
+  Diagnostic: class { constructor(range, message, severity) { Object.assign(this, { range, message, severity }); } },
+  DiagnosticSeverity: { Error: 0, Warning: 1, Information: 2, Hint: 3 },
+  languages: {
+    createDiagnosticCollection() {
+      const all = state.problems = new Map();
+      return {
+        set: (uri, list) => all.set(uri.fsPath, { uri, list }), delete: uri => all.delete(uri.fsPath), clear: () => all.clear(),
+        forEach: fn => [...all.values()].forEach(v => fn(v.uri, v.list)), dispose() {}
+      };
+    }
+  },
   ViewColumn: { Active: -1 },
   QuickPickItemKind: { Separator: -1, Default: 0 },
   ProgressLocation: { Notification: 15 },
@@ -83,7 +100,7 @@ const vscode = {
   window: {
     createOutputChannel: () => ({ appendLine() {}, append() {}, show() {}, dispose() {} }),
     createTreeView(id, opts) {
-      state.treeView = { id, provider: opts.treeDataProvider, selection: [], visible: true, reveal() {}, dispose() {} };
+      state.treeView = { id, provider: opts.treeDataProvider, selection: [], visible: state.viewVisible !== false, onDidChangeVisibility(fn) { state.showView = () => fn({ visible: true }); return { dispose() {} }; }, reveal() {}, dispose() {} };
       return state.treeView;
     },
     createWebviewPanel(viewType, title) {
@@ -106,6 +123,8 @@ const vscode = {
       state.panels.push(p);
       return p;
     },
+    get activeTextEditor() { return state.editor; },
+    showOpenDialog: opts => { state.dialogs.push(opts); return Promise.resolve(state.pickedFolder && [Uri.file(state.pickedFolder)]); },
     showInformationMessage: message('info'),
     showWarningMessage: message('warning'),
     showErrorMessage: message('error'),
@@ -123,6 +142,9 @@ const vscode = {
   },
   workspace: {
     get workspaceFolders() { return state.workspaceFolders; },
+    get textDocuments() { return state.documents; },
+    onDidOpenTextDocument: on('open'), onDidChangeTextDocument: on('change'), onDidSaveTextDocument: on('save'),
+    onDidCloseTextDocument: on('close'), onDidDeleteFiles: on('deleteFiles'), onDidChangeConfiguration: on('config'),
     get isTrusted() { return state.trusted !== false; },
     onDidGrantWorkspaceTrust: () => ({ dispose() {} }),
     createFileSystemWatcher(pattern) {

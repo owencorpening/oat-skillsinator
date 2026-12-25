@@ -14,6 +14,7 @@ const { fetchAudit, flaggedText } = require('./audit');
 const { SkillsTree, labelFolders } = require('./tree');
 const { DetailsPanel } = require('./details');
 const { zipSkill, saveZip } = require('./claudezip');
+const { startSkillChecks } = require('./skillcheck');
 
 const FEW_INSTALLS = 1000;
 const CLAUDE_AI = 'https://claude.ai';
@@ -21,8 +22,25 @@ const CLAUDE_AI = 'https://claude.ai';
 function activate(context) {
   const output = vscode.window.createOutputChannel('Skillsinator');
   const reviewsRoot = path.join(context.globalStorageUri.fsPath, 'reviews');
-  // Downloads left by an earlier session (VS Code closed mid-review).
-  fs.rmSync(reviewsRoot, { recursive: true, force: true });
+  startSkillChecks(context, {
+    folderOfNode: node => node && node.skill && node.skill.folder,
+    log: text => output.appendLine(text)
+  });
+
+  // Opening a SKILL.md starts the extension too, only to check it. The rest,
+  // which runs the skills CLI, waits for the Skills view or one of its commands.
+  let started = false;
+  function start() {
+    if (started) return;
+    started = true;
+    // Downloads left by an earlier session (VS Code closed mid-review).
+    fs.rmSync(reviewsRoot, { recursive: true, force: true });
+    loadAgentListing();
+  }
+  const register = (id, fn) => vscode.commands.registerCommand(id, (...args) => {
+    start();
+    return fn(...args);
+  });
 
   // Every open folder on this computer: { root, label }.
   const openFolders = () => labelFolders((vscode.workspace.workspaceFolders || [])
@@ -74,6 +92,7 @@ function activate(context) {
   // Ask the CLI for every agent's skills (one run at a time; a request made
   // meanwhile runs once more afterwards). Never inside an untrusted project.
   function loadAgentListing() {
+    if (!started) return Promise.resolve();
     if (listingRun) {
       listingAgain = true;
       return listingRun;
@@ -160,7 +179,8 @@ function activate(context) {
     })
   );
   tree.refresh();
-  loadAgentListing();
+  if (view.visible) start();
+  else context.subscriptions.push(view.onDidChangeVisibility(e => { if (e.visible) start(); }));
 
   // ---- Details panel ----------------------------------------------------
   const panel = new DetailsPanel(context.extensionUri, {
@@ -658,29 +678,29 @@ function activate(context) {
   };
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('skillsinator.find', find),
-    vscode.commands.registerCommand('skillsinator.refresh', () => {
+    register('skillsinator.find', find),
+    register('skillsinator.refresh', () => {
       tree.refresh();
       rerender();
       loadAgentListing();
     }),
-    vscode.commands.registerCommand('skillsinator.openSkill', withSkill(s => openFile(s.file))),
-    vscode.commands.registerCommand('skillsinator.details', withSkill(showInstalled)),
-    vscode.commands.registerCommand('skillsinator.reveal', withSkill(s => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(s.file)))),
-    vscode.commands.registerCommand('skillsinator.remove', withSkill(remove)),
-    vscode.commands.registerCommand('skillsinator.showOutput', () => output.show(true)),
-    vscode.commands.registerCommand('skillsinator.showInstalled', () => setMode('installed')),
-    vscode.commands.registerCommand('skillsinator.showSearch', () => {
+    register('skillsinator.openSkill', withSkill(s => openFile(s.file))),
+    register('skillsinator.details', withSkill(showInstalled)),
+    register('skillsinator.reveal', withSkill(s => vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(s.file)))),
+    register('skillsinator.remove', withSkill(remove)),
+    register('skillsinator.showOutput', () => output.show(true)),
+    register('skillsinator.showInstalled', () => setMode('installed')),
+    register('skillsinator.showSearch', () => {
       setMode('search');
       if (!tree.results.length) find();
     }),
-    vscode.commands.registerCommand('skillsinator.openResult', node => {
+    register('skillsinator.openResult', node => {
       if (node && node.result) showRemote(node.result);
     }),
     // From a search result: download and review it first, as for Install.
     // From an installed skill: review the installed copy. Either way the
     // Details panel shows the review behind the confirmation.
-    vscode.commands.registerCommand('skillsinator.packageForClaudeAi', async node => {
+    register('skillsinator.packageForClaudeAi', async node => {
       if (node && node.result) {
         await showRemote(node.result);
         const t = panel.target;
@@ -693,7 +713,7 @@ function activate(context) {
         if (t && t.phase === 'ready') return packageForClaudeAi(t);
       })(node);
     }),
-    vscode.commands.registerCommand('skillsinator.openOnSkillsSh', node => {
+    register('skillsinator.openOnSkillsSh', node => {
       if (node && node.result) vscode.env.openExternal(vscode.Uri.parse(skillsShUrl(node.result.source, node.result.name)));
     })
   );
