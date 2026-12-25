@@ -91,6 +91,11 @@
           "default": true,
           "markdownDescription": "Check each `SKILL.md` you open against the published rules for skills, and show what it finds as underlines and in the Problems panel. **Skills: Check Skill Folder…** works either way."
         },
+        "skillsinator.showMcpServers": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show an MCP servers group in the Skills view, listing the servers in the settings of Claude Code, VS Code and Cursor. It only reads those files, and never shows passwords, keys or other values."
+        },
         "skillsinator.installFor": {
           "type": "array",
           "default": [
@@ -316,6 +321,11 @@
         "icon": "$(trash)"
       },
       {
+        "command": "skillsinator.openMcpSettings",
+        "title": "Open Settings File",
+        "category": "Skills"
+      },
+      {
         "command": "skillsinator.showOutput",
         "title": "Show Output",
         "category": "Skills"
@@ -449,6 +459,10 @@
         },
         {
           "command": "skillsinator.openOnSkillsSh",
+          "when": "false"
+        },
+        {
+          "command": "skillsinator.openMcpSettings",
           "when": "false"
         }
       ]

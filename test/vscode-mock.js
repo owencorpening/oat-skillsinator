@@ -19,6 +19,8 @@ const state = {
   settings: {}, // skillsinator.* settings
   documents: [], // open text documents
   dialogs: [],
+  log: [], // the output channel
+  watchers: [], // { file, fire } for each file watcher
   on: {}, // workspace event listeners, by a short name
   picks: [] // queued replies for showQuickPick
 };
@@ -67,7 +69,12 @@ function quickPick() {
   return qp;
 }
 
-const on = name => fn => { state.on[name] = fn; return { dispose() {} }; };
+// Several listeners may share an event: state.on.x() calls them all.
+const on = name => fn => {
+  const before = state.on[name];
+  state.on[name] = (...a) => { if (before) before(...a); fn(...a); };
+  return { dispose() {} };
+};
 
 const vscode = {
   EventEmitter,
@@ -98,7 +105,7 @@ const vscode = {
   ProgressLocation: { Notification: 15 },
   ConfigurationTarget: { Global: 1, Workspace: 2 },
   window: {
-    createOutputChannel: () => ({ appendLine() {}, append() {}, show() {}, dispose() {} }),
+    createOutputChannel: () => ({ appendLine: t => state.log.push(t), append: t => state.log.push(t), show() {}, dispose() {} }),
     createTreeView(id, opts) {
       state.treeView = { id, provider: opts.treeDataProvider, selection: [], visible: state.viewVisible !== false, onDidChangeVisibility(fn) { state.showView = () => fn({ visible: true }); return { dispose() {} }; }, reveal() {}, dispose() {} };
       return state.treeView;
@@ -148,9 +155,12 @@ const vscode = {
     get isTrusted() { return state.trusted !== false; },
     onDidGrantWorkspaceTrust: () => ({ dispose() {} }),
     createFileSystemWatcher(pattern) {
-      const noop = () => ({ dispose() {} });
       state.watched.push(pattern.base.fsPath);
-      return { pattern, onDidCreate: noop, onDidChange: noop, onDidDelete: noop, dispose() {} };
+      const fns = [];
+      const add = fn => { fns.push(fn); return { dispose() {} }; };
+      const watcher = { file: path.join(pattern.base.fsPath, pattern.pattern), fire: () => fns.forEach(f => f()) };
+      state.watchers.push(watcher);
+      return { pattern, onDidCreate: add, onDidChange: add, onDidDelete: add, dispose() { state.watchers.splice(state.watchers.indexOf(watcher), 1); } };
     },
     onDidChangeWorkspaceFolders: fn => { state.foldersChanged = fn; return { dispose() {} }; },
     getConfiguration: section => ({

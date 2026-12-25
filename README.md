@@ -19,6 +19,7 @@ Browse, review and install agent skills from VS Code, without typing commands: f
 - **Install with one confirmation.** Choose all projects, or only the folder you have open (the button names it, for example **Install for my-app only**). With several folders open in one window, skills install for all projects; to install into one, open just that folder. A confirmation shows the exact command before anything runs.
 - **Install for other agents too.** Skills install for Claude Code unless you choose otherwise. In the install confirmation, **Change Agents…** lists every agent the skills CLI supports (GitHub Copilot, Cursor, Codex, Gemini CLI, Windsurf and more); tick one or more. Your choice is kept in the `skillsinator.installFor` setting.
 - **Check a skill you're writing.** Open a `SKILL.md` and mistakes are underlined as you type and listed in the Problems panel, each with how to fix it ([what it checks](#check-a-skill-youre-writing)).
+- **See your MCP servers.** A folded **MCP servers** group lists the servers set up for Claude Code, VS Code and Cursor: which app and file each comes from, and whether it runs on your computer or at a web address ([more](#mcp-servers)).
 - **Remove** from the right-click menu, again with a confirmation.
 
 Start a new session of your agent after installing, so the skill loads.
@@ -53,6 +54,14 @@ To check a whole skill, or a folder of them, right-click it in the Explorer or t
 
 The checks only read: they never change a file, run anything or send anything. Turn off the checks on open files with the `skillsinator.checkSkills` setting; the command still works. Recent VS Code versions have a few checks of their own for skills, so you may see a problem twice; Skillsinator's say "skill spec" or "skill advice". Every rule, its source and what isn't checked: [docs/skill-checks.md](https://github.com/owencorpening/oat-skillsinator/blob/main/docs/skill-checks.md).
 
+## MCP servers
+
+The **MCP servers** group only shows what is in the settings files of Claude Code, VS Code and Cursor, for you and for the open project. It starts, contacts and changes nothing, and it doesn't know whether a server works or is switched on.
+
+Those files can hold passwords and keys. The list shows a server's name, its program or web host, and the names of its environment variables. Values, arguments, headers and full addresses are never shown. Clicking a server opens its settings file, where they are visible.
+
+The group is hidden when there are no servers. To turn it off, use the `skillsinator.showMcpServers` setting. Which files are read, and what isn't listed: [docs/mcp-servers.md](https://github.com/owencorpening/oat-skillsinator/blob/main/docs/mcp-servers.md).
+
 ## For claude.ai users
 
 claude.ai can't be installed into from outside, but it takes a skill as a zip. **Package for claude.ai** (in Details, or right-click a skill or a search result) reviews the skill the same way as Install, asks first, then saves `<name>.zip` to your Downloads folder, with the skill's folder at the top of the zip and no version control files. If a zip of that name is already there, it saves `<name>-2.zip` and so on; it never overwrites a file.
@@ -61,7 +70,7 @@ Then, in claude.ai, open **Explore** in the sidebar, choose the **Plugins** tab,
 
 ## Restricted Mode
 
-In a folder you haven't trusted, you can still browse, search, review and install skills for all projects. Installing or removing this project's skills waits until you trust the folder, because it runs the skills CLI inside the project.
+In a folder you haven't trusted, you can still see your MCP servers, and browse, search, review and install skills for all projects. Installing or removing this project's skills waits until you trust the folder, because it runs the skills CLI inside the project.
 
 ## Install
 
@@ -76,7 +85,7 @@ In a folder you haven't trusted, you can still browse, search, review and instal
 
 ## Privacy
 
-Searching sends your search words to skills.sh. Reviewing downloads the skill's repository from GitHub, and asks skills.sh for its security audits of that skill (sending the public repo and skill name). Installing, and listing other agents' skills, run the skills CLI on your computer, with its usage reporting turned off. Package for claude.ai only writes a zip to your Downloads folder; you upload it yourself. Nothing else leaves your computer.
+Searching sends your search words to skills.sh. Reviewing downloads the skill's repository from GitHub, and asks skills.sh for its security audits of that skill (sending the public repo and skill name). Installing, and listing other agents' skills, run the skills CLI on your computer, with its usage reporting turned off. Package for claude.ai only writes a zip to your Downloads folder; you upload it yourself. The MCP servers group reads settings files on your computer and sends nothing. Nothing else leaves your computer.
 
 ## Licence
 

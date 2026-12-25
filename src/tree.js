@@ -5,6 +5,7 @@ const vscode = require('vscode');
 const path = require('path');
 const { formatInstalls } = require('./search');
 const { agentsOf } = require('./inventory');
+const { runsText, tilde } = require('./mcp');
 
 // "Claude Code", "Claude Code, Cursor", "Claude Code +31": Claude Code first.
 function agentsText(skill) {
@@ -58,6 +59,13 @@ class SkillsTree {
     this.mode = 'installed';
     this.query = '';
     this.results = [];
+    // The MCP servers group: { servers, notes }, from mcp.js.
+    this.mcp = { servers: [], notes: [] };
+  }
+
+  setMcp(mcp) {
+    this.mcp = mcp;
+    this.emitter.fire();
   }
 
   refresh() {
@@ -108,11 +116,15 @@ class SkillsTree {
       return this.results.map(result => ({ kind: 'result', result }));
     }
     if (!element) {
-      // Nothing installed anywhere: return no items, so the welcome view shows.
-      if (!this.state.skills.length && !this.state.folders.length) return [];
+      // Nothing at all: return no items, so the welcome view shows.
+      const mcp = this.mcp.servers.length ? [{ kind: 'mcp' }] : [];
+      if (!this.state.skills.length && !this.state.folders.length && !mcp.length) return [];
       const folders = this.state.folders.map(f => this.group('project', f.root))
         .filter(g => !this.state.several || this.inGroup(g).length);
-      return [this.group('user'), ...folders];
+      return [this.group('user'), ...folders, ...mcp];
+    }
+    if (element.kind === 'mcp') {
+      return [...this.mcp.servers.map(server => ({ kind: 'server', server })), ...this.mcp.notes.map(note => ({ kind: 'mcpNote', note }))];
     }
     if (element.kind === 'group') {
       const keys = [...new Set(this.inGroup(element).map(sourceKey))].sort(sourceOrder);
@@ -132,11 +144,15 @@ class SkillsTree {
       return { ...this.group(element.skill.scope, element.skill.root), kind: 'source', source: sourceKey(element.skill) };
     }
     if (element.kind === 'source') return this.group(element.scope, element.root);
+    if (element.kind === 'server' || element.kind === 'mcpNote') return { kind: 'mcp' };
     return undefined;
   }
 
   getTreeItem(element) {
     if (element.kind === 'result') return this.resultItem(element.result);
+    if (element.kind === 'mcp') return this.mcpItem();
+    if (element.kind === 'server') return this.serverItem(element);
+    if (element.kind === 'mcpNote') return this.mcpNoteItem(element);
     if (element.kind === 'group') {
       const count = this.inGroup(element).length;
       const item = new vscode.TreeItem(this.groupLabel(element), vscode.TreeItemCollapsibleState.Expanded);
@@ -213,6 +229,63 @@ SkillsTree.prototype.resultItem = function (r) {
   item.accessibilityInformation = { label: r.name + ' from ' + r.source + (installed ? ', installed' : ''), role: 'treeitem' };
   item.contextValue = 'result';
   item.command = { command: 'skillsinator.openResult', title: 'Details', arguments: [{ kind: 'result', result: r }] };
+  return item;
+};
+
+// ---- MCP servers: only shown, never started or changed ----
+
+SkillsTree.prototype.mcpItem = function () {
+  const item = new vscode.TreeItem('MCP servers', vscode.TreeItemCollapsibleState.Collapsed);
+  item.id = 'mcp';
+  item.description = String(this.mcp.servers.length);
+  item.iconPath = new vscode.ThemeIcon('server');
+  item.tooltip = 'MCP servers in the settings of Claude Code, VS Code and Cursor. Only listed: nothing is started, contacted or changed.';
+  item.contextValue = 'mcp';
+  return item;
+};
+
+SkillsTree.prototype.serverItem = function (element) {
+  const s = element.server;
+  const item = new vscode.TreeItem(s.name, vscode.TreeItemCollapsibleState.None);
+  item.id = ['server', where(s), s.app, s.file, s.personal, s.index].join(':');
+  const forText = this.groupLabel(s);
+  item.description = [s.app, forText, s.runs === 'web' ? 'web address' : s.runs === 'unknown' ? '' : 'this computer'].filter(Boolean).join('  ·  ');
+  item.iconPath = new vscode.ThemeIcon(s.runs === 'web' ? 'globe' : s.runs === 'unknown' ? 'question' : 'terminal');
+  const lines = [
+    runsText(s),
+    'For ' + (s.scope === 'user' ? 'all projects' : forText === 'This project' ? 'this project' : forText) + (s.personal ? ', only for you' : ''),
+    'Used by ' + s.app,
+    'Set in ' + tilde(s.file)
+  ];
+  if (s.vars.length || s.moreVars) {
+    lines.push('Environment variables: ' + [...s.vars, ...(s.moreVars ? [s.moreVars + (s.vars.length ? ' more' : ', names not shown')] : [])].join(', '));
+  }
+  lines.push('Arguments, headers and values are not shown. Click to open the file, which may hold passwords or keys.');
+  const tip = new vscode.MarkdownString('', false);
+  tip.appendMarkdown('**');
+  tip.appendText(s.name);
+  tip.appendMarkdown('**');
+  for (const line of lines) {
+    tip.appendMarkdown('\n\n');
+    tip.appendText(line);
+  }
+  item.tooltip = tip;
+  item.accessibilityInformation = { label: [s.name, ...lines.slice(0, 3)].join(', '), role: 'treeitem' };
+  item.contextValue = 'server';
+  item.command = { command: 'skillsinator.openMcpSettings', title: 'Open Settings File', arguments: [element] };
+  return item;
+};
+
+SkillsTree.prototype.mcpNoteItem = function (element) {
+  const { file, text } = element.note;
+  // Several files are called mcp.json, so its folder goes with it.
+  const name = path.basename(file) === 'mcp.json' ? path.basename(path.dirname(file)) + '/mcp.json' : path.basename(file);
+  const item = new vscode.TreeItem(name + ' ' + text, vscode.TreeItemCollapsibleState.None);
+  item.id = 'mcpNote:' + file + ':' + text;
+  item.iconPath = new vscode.ThemeIcon('info');
+  item.tooltip = tilde(file) + ' ' + text + '. Click to open it.';
+  item.contextValue = 'mcpNote';
+  item.command = { command: 'skillsinator.openMcpSettings', title: 'Open Settings File', arguments: [element] };
   return item;
 };
 
