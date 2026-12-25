@@ -12,6 +12,7 @@ const cli = require('./cli');
 const { AGENTS, COMMON_COUNT, cleanAgents, agentNames } = require('./agents');
 const { fetchAudit, flaggedText } = require('./audit');
 const { summarize, readFacts, day } = require('./summary');
+const { suggest, lookalikes } = require('./suggest');
 const { SkillsTree, labelFolders } = require('./tree');
 const { DetailsPanel } = require('./details');
 const { zipSkill, saveZip } = require('./claudezip');
@@ -750,6 +751,108 @@ function activate(context) {
     qp.show();
   }
 
+  // ---- What are you about to do? -----------------------------------------
+  // Suggests from the installed skills, on this computer. It never turns on, installs or runs one, and it asks
+  // skills.sh only when the user picks that line.
+
+  // A skill's own words, as text only: one line, no invisible characters, and "$(name)" isn't an icon.
+  const oneLine = text => String(text || '').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+  const plain = (text, max = 200) => {
+    const line = oneLine(text);
+    return (line.length > max ? line.slice(0, max).trimEnd() + '…' : line).replace(/\$\(/g, '\\$(');
+  };
+
+  function suggestSkills(initial) {
+    const qp = vscode.window.createQuickPick();
+    qp.title = 'What Are You About to Do?';
+    qp.placeholder = 'For example: review a pull request, or merge two PDFs';
+    const copyButton = { iconPath: new vscode.ThemeIcon('copy'), tooltip: 'Copy the name for the chat' };
+    const heading = label => ({ label, kind: vscode.QuickPickItemKind.Separator });
+
+    // Skills an agent could mix up. The list can change while this is open: other agents' skills arrive later.
+    let known;
+    let pairs = [];
+    const alike = () => {
+      if (known !== tree.skills) {
+        known = tree.skills;
+        pairs = lookalikes(known);
+      }
+      return pairs;
+    };
+    const twinsOf = name => alike().flatMap(p => (p.a.name === name ? [p.b.name] : p.b.name === name ? [p.a.name] : []));
+
+    const toItem = ({ skill, words }) => {
+      const twins = twinsOf(skill.name);
+      return {
+        label: plain(skill.name, 80),
+        description: [plain(placeText(skill), 60), skill.manualOnly ? 'runs only when you type its name' : ''].filter(Boolean).join('  ·  '),
+        detail: ['Matches: ' + words.map(w => plain(w, 40)).join(', '),
+          twins.length ? '$(warning) Nearly the same description as ' + twins.map(n => plain(n, 80)).join(', ') : '',
+          plain(skill.description)].filter(Boolean).join('  ·  '),
+        iconPath: new vscode.ThemeIcon('book'),
+        alwaysShow: true,
+        buttons: [copyButton],
+        skill
+      };
+    };
+    const pairItem = ({ a, b }) => ({
+      label: plain(a.name, 80) + ' and ' + plain(b.name, 80),
+      detail: 'Choose to see both. An agent may pick either one for the same task.',
+      iconPath: new vscode.ThemeIcon('warning'),
+      alwaysShow: true,
+      both: oneLine(a.name + ' ' + b.name)
+    });
+    // The typed words stay out of the label: VS Code moves labels that contain them to the top, where Enter would
+    // send them to skills.sh unasked.
+    const searchItem = task => ({
+      label: 'Look in the public list',
+      detail: 'Searches skills.sh for “' + plain(task, 60) + '”. Nothing installs without your OK.',
+      iconPath: new vscode.ThemeIcon('search'),
+      alwaysShow: true,
+      search: task
+    });
+
+    const run = value => {
+      const task = value.trim();
+      if (task.length < 2) {
+        qp.items = alike().length ? [heading('Installed skills with nearly the same description'), ...pairs.map(pairItem)] : [];
+        return;
+      }
+      const found = suggest(task, tree.skills).map(toItem);
+      const first = found[0] || { label: 'None of your installed skills seems to fit', detail: 'Try other words, or look in the public list.', alwaysShow: true };
+      qp.items = found.length
+        ? [heading('Installed skills that may fit, best first'), ...found, heading('None of these?'), searchItem(task)]
+        : [first, searchItem(task)];
+      // Enter is for the best fit, whatever order VS Code shows them in.
+      qp.activeItems = [first];
+    };
+
+    qp.onDidChangeValue(run);
+    qp.onDidTriggerItemButton(async e => {
+      if (!e.item.skill) return;
+      const name = oneLine(e.item.skill.name);
+      await vscode.env.clipboard.writeText(name);
+      vscode.window.showInformationMessage('Copied “' + name + '”. Paste it in the chat to ask for that skill.');
+    });
+    qp.onDidAccept(() => {
+      const item = qp.selectedItems[0];
+      if (!item) return;
+      if (item.both) {
+        qp.value = item.both;
+        return run(item.both);
+      }
+      if (!item.skill && !item.search) return;
+      qp.hide();
+      if (item.skill) showInstalled(item.skill);
+      else find(item.search);
+    });
+    qp.onDidHide(() => qp.dispose());
+    const start = typeof initial === 'string' ? initial : '';
+    if (start) qp.value = start;
+    run(start);
+    qp.show();
+  }
+
   // ---- Commands ---------------------------------------------------------
   const skillOf = node => (node && node.skill) || undefined;
   const pickInstalled = async () => {
@@ -770,6 +873,7 @@ function activate(context) {
 
   context.subscriptions.push(
     register('skillsinator.find', find),
+    register('skillsinator.suggest', suggestSkills),
     register('skillsinator.openMcpSettings', node => {
       const of = node && (node.server || node.note);
       if (of) return openFile(of.file);

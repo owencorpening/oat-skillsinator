@@ -169,7 +169,7 @@ const vscode = {
     }),
     fs: { delete: (uri, opts) => { state.deleted.push({ uri, opts }); return Promise.resolve(); } }
   },
-  env: { openExternal: u => { state.external.push(u.toString()); return Promise.resolve(true); } }
+  env: { clipboard: { writeText: t => { state.clipboard = t; return Promise.resolve(); } }, openExternal: u => { state.external.push(u.toString()); return Promise.resolve(true); } }
 };
 
 const load = Module._load;
