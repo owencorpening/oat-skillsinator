@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - A folded **MCP servers** group lists the servers set up for Claude Code, VS Code and Cursor, with the app, the file, and whether each runs on your computer or at a web address. It only reads the settings files and never shows passwords, keys or other values. Hidden when there are none; turn it off with `skillsinator.showMcpServers`.
 - Checks a `SKILL.md` you're writing: underlines and the Problems panel while you edit, and **Skills: Check Skill Folder…** for a whole folder. Errors are what the Agent Skills specification requires; the rest is marked as advice. Turn it off with `skillsinator.checkSkills`.
