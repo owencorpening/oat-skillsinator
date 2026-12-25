@@ -22,16 +22,48 @@
     return b;
   }
 
-  // One row in the review list: an icon word for screen readers and a line.
-  function finding(level, title, detail) {
-    const li = el('li', { cls: 'finding ' + level });
-    li.append(el('span', { cls: 'mark', text: level === 'warn' ? '!' : level === 'ok' ? '✓' : 'i', attrs: { 'aria-hidden': 'true' } }));
-    const body = el('div', { cls: 'finding-body' });
-    body.append(el('span', { cls: 'sr-only', text: level === 'warn' ? 'Check: ' : level === 'ok' ? 'OK: ' : 'Note: ' }));
-    body.append(el('strong', { text: title }));
-    if (detail) body.append(detail);
-    li.append(body);
-    return li;
+  // How each kind of line is marked, and read out by a screen reader. Nothing
+  // found is not a tick: the summary never says a skill is good.
+  const STATES = {
+    found: ['!', 'To look at: '],
+    none: ['–', 'Nothing found: '],
+    fact: ['i', 'Fact: '],
+    unknown: ['?', ''],
+    waiting: ['…', '']
+  };
+
+  // The lines opened by the reader stay open when the page is drawn again,
+  // which happens when the audits arrive.
+  let openLines = new Set();
+  let shownSkill = '';
+
+  function summaryLine(l, r) {
+    const [mark, spoken] = STATES[l.state];
+    const d = el('details', { cls: 'line ' + l.state, attrs: { 'data-key': l.key } });
+    const title = el('span', { cls: 'line-title' }, el('span', { cls: 'sr-only', text: spoken }), document.createTextNode(l.title));
+    d.append(el('summary', null, el('span', { cls: 'mark', text: mark, attrs: { 'aria-hidden': 'true' } }), title));
+    const body = el('div', { cls: 'line-body' });
+    for (const w of l.why) body.append(el('p', { text: w }));
+    if (l.steering) body.append(steering(r));
+    if (l.items && l.items.length) body.append(list(l.items, 20));
+    for (const row of l.rows || []) {
+      body.append(el('p', { cls: 'row', text: row.title }));
+      for (const t of row.text) body.append(el('p', { cls: 'row-text', text: t }));
+    }
+    if (l.page || l.canAsk) {
+      const actions = el('div', { cls: 'actions small' });
+      if (l.canAsk) actions.append(button('Ask skills.sh', 'askAudit'));
+      if (l.page) actions.append(button('Open on skills.sh', 'openAudit'));
+      body.append(actions);
+    }
+    d.append(body);
+    d.open = openLines.has(l.key);
+    d.addEventListener('toggle', () => {
+      if (!d.isConnected) return;
+      if (d.open) openLines.add(l.key);
+      else openLines.delete(l.key);
+    });
+    return d;
   }
 
   function list(items, max) {
@@ -44,7 +76,6 @@
   // Lines that may try to steer the agent: where, the text, and why.
   function steering(r) {
     const box = el('div');
-    box.append(el('p', { text: 'These lines match simple text patterns. Many are harmless, and a skill about security may quote an attack on purpose. Read each one and decide.' }));
     const row = s => el('li', null,
       el('span', { cls: 'mono', text: s.file + ':' + s.line + '  ' + s.text }),
       el('p', { text: s.reasons.join(' ') + (s.quoted ? ' It\'s in quotation marks here, so it may be an example.' : '') }));
@@ -63,44 +94,15 @@
     return box;
   }
 
-  // skills.sh security audits: one row per provider; summary and categories
-  // for the flagged ones.
-  function audits(a) {
-    const box = el('section');
-    box.append(el('h2', { text: 'Security audits' }));
-    if (a.loading) {
-      box.append(el('p', { cls: 'muted', text: 'Asking skills.sh for its security audits…' }));
-      return box;
-    }
-    if (!a.found) {
-      box.append(el('p', { cls: a.error ? 'muted' : '', text: a.error || a.note }));
-    } else {
-      const ul = el('ul', { cls: 'findings' });
-      for (const x of a.audits) {
-        const words = [x.status || 'no status'];
-        if (x.risk) words.push(x.risk.toLowerCase() + ' risk');
-        let detail;
-        if (x.flagged) {
-          detail = el('div');
-          if (x.summary) detail.append(el('p', { text: x.summary }));
-          if (x.categories.length) detail.append(el('p', { text: 'Concerns: ' + x.categories.join(', ') }));
-        }
-        ul.append(finding(x.flagged ? 'warn' : 'ok', x.provider + ': ' + words.join(', '), detail));
-      }
-      box.append(ul);
-      box.append(el('p', { cls: 'muted', text: a.flagged.length
-        ? 'Flagged by ' + a.flagged.join(', ') + '. Read the details before installing.'
-        : 'None of these audits flag it.' }));
-    }
-    if (a.page) {
-      const actions = el('div', { cls: 'actions small' });
-      actions.append(button('Open on skills.sh', 'openAudit'));
-      box.append(actions);
-    }
-    return box;
-  }
-
   function render(s) {
+    const skill = JSON.stringify([s.name, s.source, s.installedFolder]);
+    if (skill !== shownSkill && s.phase !== 'reviewing') {
+      openLines = new Set();
+      shownSkill = skill;
+    }
+    // Drawing again would drop keyboard focus from the line being read.
+    const line = document.activeElement && document.activeElement.closest && document.activeElement.closest('details.line');
+    const focused = line && line.dataset.key;
     app.replaceChildren();
     app.setAttribute('aria-busy', s.phase === 'reviewing' || s.phase === 'working' ? 'true' : 'false');
 
@@ -114,7 +116,7 @@
     header.append(meta);
     const badges = el('p', { cls: 'badges' });
     for (const b of s.installedIn || []) badges.append(el('span', { cls: 'badge ok', text: 'Installed: ' + b }));
-    if (s.fewInstalls) badges.append(el('span', { cls: 'badge warn', text: 'Few installs' }));
+    if (s.fewInstalls) badges.append(el('span', { cls: 'badge', text: 'Few installs' }));
     if (badges.childNodes.length) header.append(badges);
     app.append(header);
 
@@ -137,26 +139,12 @@
       app.append(el('h2', { text: 'What it does' }));
       app.append(el('p', { cls: 'description', text: r.description || 'The skill gives no description.' }));
 
-      app.append(el('h2', { text: 'Review' }));
-      const ul = el('ul', { cls: 'findings' });
-      ul.append(finding('info', r.manualOnly ? 'Runs only when you type /' + r.name : 'Claude can start it on its own',
-        el('p', { text: r.manualOnly ? 'It never starts by itself.' : 'Claude loads it whenever a request looks like a match.' })));
-      ul.append(r.codeFiles.length
-        ? finding('warn', 'Has files that can run code (' + r.codeFiles.length + ')', list(r.codeFiles, 8))
-        : finding('ok', 'No scripts or programs'));
-      ul.append(r.downloads.length
-        ? finding('warn', 'Mentions downloads or installs', list(r.downloads.map(d => d.file + ':' + d.line + '  ' + d.text), 6))
-        : finding('ok', 'No downloads or installs mentioned'));
-      ul.append(r.hooks.length
-        ? finding('warn', 'Mentions hooks', list(r.hooks, 6))
-        : finding('ok', 'No hooks'));
-      ul.append(r.steering.length
-        ? finding('warn', 'Possible attempts to steer the agent (' + r.steering.length + (r.moreSteering ? '+' : '') + (r.steering.length === 1 ? ' line)' : ' lines)'), steering(r))
-        : finding('info', 'No lines matched the patterns for steering the agent',
-          el('p', { text: 'Only a few known patterns are checked, so this doesn\'t mean the skill is safe.' })));
-      if (r.unread.length) ul.append(finding('warn', 'Too big to check (' + r.unread.length + ')', list(r.unread, 6)));
-      if (r.symlinks.length) ul.append(finding('warn', 'Has links to other files', list(r.symlinks, 6)));
-      app.append(ul);
+      app.append(el('h2', { text: 'Summary' }));
+      app.append(el('p', { cls: 'headline', text: s.summary.headline }));
+      const lines = el('div', { cls: 'lines' });
+      for (const l of s.summary.lines) lines.append(summaryLine(l, r));
+      app.append(lines);
+      app.append(el('p', { cls: 'muted limits', text: s.summary.limits }));
 
       const files = el('details');
       files.append(el('summary', { text: r.files.length + (r.truncated ? '+' : '') + ' files, ' + r.sizeText }));
@@ -164,7 +152,6 @@
       app.append(files);
       if (s.reviewNote) app.append(el('p', { cls: 'muted', text: s.reviewNote }));
     }
-    if (s.audit) app.append(audits(s.audit));
 
     if (s.phase === 'working') {
       app.append(el('p', { cls: 'status', text: s.working }));
@@ -182,6 +169,10 @@
     if (s.canRemove) actions.append(button('Remove…', 'remove', 'danger'));
     app.append(actions);
     if (s.note) app.append(el('p', { cls: 'muted', text: s.note }));
+    if (focused) {
+      const again = app.querySelector('details.line[data-key="' + focused + '"] > summary');
+      if (again) again.focus();
+    }
   }
 
   window.addEventListener('message', e => {

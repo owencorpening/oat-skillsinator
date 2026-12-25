@@ -15,7 +15,7 @@ Browse, review and install agent skills from VS Code, without typing commands: f
 
 - **See your skills, for every agent.** The Skills view in the Activity Bar lists every installed skill, grouped by **All projects** and **This project**, then by the repo each came from. With several folders open in one window, each folder that has skills gets its own group, named after the folder. Next to each skill are the agents that read it, such as Claude Code, Cursor or Codex; hover for the full list and what the skill does. Click one to open its `SKILL.md`.
 - **Find new ones.** Click the search icon (or run **Skills: Find Skills…**) and type what you want a skill for. Results come from the [skills.sh](https://skills.sh) directory, with install counts. Choose **Show results in the Skills view** to browse them in the side bar; the **Show** menu in the view's title bar switches between Installed and Search Results.
-- **Review before you install.** Pick a result to open its Details. Skillsinator downloads the skill and tells you, in plain words, whether it has scripts, mentions downloads or installs, or uses hooks, and whether Claude can start it on its own. It lists lines that may try to steer the agent against you ([how that works](#possible-attempts-to-steer-the-agent)). It also shows the security audits skills.sh publishes for the skill, and points out any that flag it. Nothing in the download runs, and it's deleted when you close Details.
+- **Review before you install.** Pick a result to open its Details. Skillsinator downloads the skill and sums it up in one list of facts ([more](#the-summary)): scripts, download commands, hooks, broken links, security audits, licence, and lines that may try to steer the agent against you. Open any line to see the reason. Nothing in the download runs, and it's deleted when you close Details.
 - **Install with one confirmation.** Choose all projects, or only the folder you have open (the button names it, for example **Install for my-app only**). With several folders open in one window, skills install for all projects; to install into one, open just that folder. A confirmation shows the exact command before anything runs.
 - **Install for other agents too.** Skills install for Claude Code unless you choose otherwise. In the install confirmation, **Change Agents…** lists every agent the skills CLI supports (GitHub Copilot, Cursor, Codex, Gemini CLI, Windsurf and more); tick one or more. Your choice is kept in the `skillsinator.installFor` setting.
 - **Check a skill you're writing.** Open a `SKILL.md` and mistakes are underlined as you type and listed in the Problems panel, each with how to fix it ([what it checks](#check-a-skill-youre-writing)).
@@ -27,6 +27,21 @@ Start a new session of your agent after installing, so the skill loads.
 ![Find Skills searches skills.sh as you type](https://raw.githubusercontent.com/owencorpening/oat-skillsinator/main/images/screenshot-find.png)
 
 ![Details reviews a skill's files before you install it](https://raw.githubusercontent.com/owencorpening/oat-skillsinator/main/images/screenshot-details.png)
+
+## The summary
+
+Details shows what was checked in a skill, what was found and what isn't known:
+
+- whether `SKILL.md` is well formed, and links to files that won't be there once it's installed
+- files that can run code, commands that download, install or contact a website, and hooks
+- [lines that may try to steer the agent](#possible-attempts-to-steer-the-agent)
+- the security audits skills.sh publishes, and who flagged the skill
+- when its repository last changed, and its licence
+- how many people installed it, as popularity and not as quality
+
+There is no score. These facts can't tell you whether a skill works well, and a skill with nothing to look at isn't called safe. A missing fact says "not known" and counts neither way.
+
+Installed skills get the same summary from the copy on your computer, with no network request. To see the audits for one, open that line and choose **Ask skills.sh**. Where each fact comes from, and why there's no score: [docs/skill-summary.md](https://github.com/owencorpening/oat-skillsinator/blob/main/docs/skill-summary.md).
 
 ## Possible attempts to steer the agent
 
@@ -85,7 +100,7 @@ In a folder you haven't trusted, you can still see your MCP servers, and browse,
 
 ## Privacy
 
-Searching sends your search words to skills.sh. Reviewing downloads the skill's repository from GitHub, and asks skills.sh for its security audits of that skill (sending the public repo and skill name). Installing, and listing other agents' skills, run the skills CLI on your computer, with its usage reporting turned off. Package for claude.ai only writes a zip to your Downloads folder; you upload it yourself. The MCP servers group reads settings files on your computer and sends nothing. Nothing else leaves your computer.
+Searching sends your search words to skills.sh. Reviewing a search result downloads the skill's repository from GitHub, and asks skills.sh for its security audits of that skill (sending the public repo and skill name). Opening Details for an installed skill sends nothing, unless you choose **Ask skills.sh** there. Installing, and listing other agents' skills, run the skills CLI on your computer, with its usage reporting turned off. Package for claude.ai only writes a zip to your Downloads folder; you upload it yourself. The MCP servers group reads settings files on your computer and sends nothing. Nothing else leaves your computer.
 
 ## Licence
 

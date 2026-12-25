@@ -55,6 +55,12 @@ function cloneArgs(source, dest) {
   ];
 }
 
+// When the newest commit in a downloaded repository was made. Reads the clone;
+// asks no server.
+function lastChangeArgs(dir) {
+  return ['-c', 'log.showSignature=false', '-C', dir, 'log', '-1', '--format=%cI'];
+}
+
 function display(cmd, args) {
   return [cmd, ...args].join(' ');
 }
@@ -103,4 +109,4 @@ function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
   });
 }
 
-module.exports = { SKILLS_CLI, addArgs, removeArgs, listArgs, cloneArgs, display, run };
+module.exports = { SKILLS_CLI, addArgs, removeArgs, listArgs, cloneArgs, lastChangeArgs, display, run };
