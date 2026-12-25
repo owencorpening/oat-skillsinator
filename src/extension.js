@@ -306,6 +306,10 @@ function activate(context) {
     if (r.codeFiles.length) w.push('it has ' + r.codeFiles.length + ' file' + (r.codeFiles.length === 1 ? '' : 's') + ' that can run code');
     if (r.downloads.length) w.push('it mentions downloads or installs');
     if (r.hooks.length) w.push('it mentions hooks');
+    if (r.steering.length) {
+      w.push(r.steering.length + (r.moreSteering ? '+' : '') + ' line' + (r.steering.length === 1 ? '' : 's') +
+        ' may try to steer the agent (possible, not certain; Details lists ' + (r.steering.length === 1 ? 'it' : 'them') + ')');
+    }
     return w.length ? 'Check before installing: ' + w.join(', ') + '.\n\n' : '';
   }
 

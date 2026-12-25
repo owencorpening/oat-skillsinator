@@ -41,6 +41,28 @@
     return ul;
   }
 
+  // Lines that may try to steer the agent: where, the text, and why.
+  function steering(r) {
+    const box = el('div');
+    box.append(el('p', { text: 'These lines match simple text patterns. Many are harmless, and a skill about security may quote an attack on purpose. Read each one and decide.' }));
+    const row = s => el('li', null,
+      el('span', { cls: 'mono', text: s.file + ':' + s.line + '  ' + s.text }),
+      el('p', { text: s.reasons.join(' ') + (s.quoted ? ' It\'s in quotation marks here, so it may be an example.' : '') }));
+    const rows = items => {
+      const ul = el('ul', { cls: 'plain steering' });
+      items.forEach(s => ul.append(row(s)));
+      return ul;
+    };
+    box.append(rows(r.steering.slice(0, 6)));
+    if (r.steering.length > 6) {
+      const more = el('details');
+      more.append(el('summary', { text: 'Show ' + (r.steering.length - 6) + ' more' }), rows(r.steering.slice(6)));
+      box.append(more);
+    }
+    if (r.moreSteering) box.append(el('p', { text: 'There are more. Only the first ' + r.steering.length + ' are listed.' }));
+    return box;
+  }
+
   // skills.sh security audits: one row per provider; summary and categories
   // for the flagged ones.
   function audits(a) {
@@ -128,6 +150,11 @@
       ul.append(r.hooks.length
         ? finding('warn', 'Mentions hooks', list(r.hooks, 6))
         : finding('ok', 'No hooks'));
+      ul.append(r.steering.length
+        ? finding('warn', 'Possible attempts to steer the agent (' + r.steering.length + (r.moreSteering ? '+' : '') + (r.steering.length === 1 ? ' line)' : ' lines)'), steering(r))
+        : finding('info', 'No lines matched the patterns for steering the agent',
+          el('p', { text: 'Only a few known patterns are checked, so this doesn\'t mean the skill is safe.' })));
+      if (r.unread.length) ul.append(finding('warn', 'Too big to check (' + r.unread.length + ')', list(r.unread, 6)));
       if (r.symlinks.length) ul.append(finding('warn', 'Has links to other files', list(r.symlinks, 6)));
       app.append(ul);
 

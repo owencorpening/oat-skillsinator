@@ -1,10 +1,12 @@
 // Reviews a skill folder before it is installed: lists its files and flags
-// anything that runs code, downloads programs or hooks into the agent.
+// anything that runs code, downloads programs, hooks into the agent or may try
+// to steer it against the user.
 // Read-only. Nothing in the folder is ever run.
 
 const fs = require('fs');
 const path = require('path');
 const { parseFrontmatter } = require('./inventory');
+const { scanText, visible, MAX_FINDINGS } = require('./steering');
 
 const CODE_EXTENSIONS = new Set([
   '.sh', '.bash', '.zsh', '.py', '.js', '.mjs', '.cjs', '.ts', '.mts', '.cts',
@@ -12,6 +14,8 @@ const CODE_EXTENSIONS = new Set([
 ]);
 const DOWNLOAD_RE = /\bcurl\s|\bwget\s|\bnpx\s|\bnpm\s+(i|install)\b|\bpip3?\s+install\b|\buv\s+(tool\s+)?install\b|releases\/download|Invoke-WebRequest|\biwr\s/;
 const HOOK_RE = /"hooks"\s*:|^hooks:|PreToolUse|PostToolUse|SessionStart|UserPromptSubmit/m;
+
+const COMMENTS_IN = new Set(['.md', '.mdx', '.markdown', '.html', '.htm', '.txt']);
 
 const MAX_FILES = 2000;
 const MAX_SCAN_BYTES = 1024 * 1024;
@@ -39,6 +43,29 @@ function isBinary(buf) {
   return buf.subarray(0, 8000).includes(0);
 }
 
+// Whether a file too big to scan is text, from its first bytes.
+function looksLikeText(file) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(8000);
+    return !isBinary(buf.subarray(0, fs.readSync(fd, buf, 0, buf.length, 0)));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+// One entry for a line, with every reason it was flagged.
+function addSteering(steering, rel, found) {
+  for (const f of found) {
+    const last = steering[steering.length - 1];
+    if (last && last.path === rel && last.line === f.line) last.reasons.push(f.reason);
+    else if (steering.length < MAX_FINDINGS) {
+      steering.push({ path: rel, file: visible(rel), line: f.line, text: f.text, reasons: [f.reason], quoted: f.quoted });
+    } else return true;
+  }
+  return false;
+}
+
 function reviewFolder(dir) {
   const skillFile = path.join(dir, 'SKILL.md');
   if (!fs.existsSync(skillFile)) throw new Error('No SKILL.md in ' + dir);
@@ -49,6 +76,9 @@ function reviewFolder(dir) {
   const downloads = [];
   const hooks = [];
   const symlinks = [];
+  const steering = [];
+  const unread = [];
+  let moreSteering = false;
   let totalBytes = 0;
 
   for (const entry of entries) {
@@ -68,11 +98,18 @@ function reviewFolder(dir) {
     files.push({ path: rel, size: st.size });
     const executable = (st.mode & 0o111) !== 0;
     if (CODE_EXTENSIONS.has(path.extname(rel).toLowerCase()) || executable) codeFiles.push(rel);
-    if (st.size > MAX_SCAN_BYTES) continue;
+    if (st.size > MAX_SCAN_BYTES) {
+      if (looksLikeText(entry.full)) unread.push(visible(rel));
+      continue;
+    }
     const buf = fs.readFileSync(entry.full);
     if (isBinary(buf)) continue;
     const text = buf.toString('utf8');
     if (HOOK_RE.test(text)) hooks.push(rel);
+    if (addSteering(steering, rel, scanText(text, {
+      comments: COMMENTS_IN.has(path.extname(rel).toLowerCase()),
+      max: 2 * MAX_FINDINGS // enough to know whether there are more than are kept
+    }))) moreSteering = true;
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length && downloads.length < 20; i++) {
       if (DOWNLOAD_RE.test(lines[i])) downloads.push({ file: rel, line: i + 1, text: lines[i].trim().slice(0, 200) });
@@ -90,7 +127,10 @@ function reviewFolder(dir) {
     codeFiles,
     downloads,
     hooks,
-    symlinks
+    symlinks,
+    steering,       // [{ path, file, line, text, reasons, quoted }], safe to show except path
+    moreSteering,   // there were more than MAX_FINDINGS
+    unread          // text files too big to check
   };
 }
 
