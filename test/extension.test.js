@@ -41,6 +41,7 @@ cli.run = async (cmd, args, opts = {}) => {
     listCalls.push({ args, cwd: opts.cwd });
     return { code: 0, output: '', stdout: JSON.stringify(args.includes('-g') ? listing.user : listing.project) };
   }
+  if (cmd === 'git' && args.includes('log')) return { code: 0, output: '', stdout: '2026-05-06T23:30:00-05:00\n' };
   calls.push({ cmd, args, cwd: opts.cwd });
   if (cmd === 'git') {
     const dest = args[args.length - 1];
@@ -350,8 +351,14 @@ test('Details shows skills.sh audits, and a flagged one is named in the install 
   await wait(30);
   const s = lastPosted();
   assert.strictEqual(s.phase, 'ready');
-  assert.strictEqual(s.audit.found, true);
-  assert.deepStrictEqual(s.audit.flagged, ['Snyk']);
+  const line = key => s.summary.lines.find(l => l.key === key);
+  assert.strictEqual(line('audits').state, 'found');
+  assert.match(line('audits').title, /flagged by Snyk$/);
+  assert.strictEqual(line('audits').rows[0].text[0], 'Sends files somewhere.');
+  assert.strictEqual(line('code').state, 'found');
+  assert.strictEqual(line('changed').title, 'Repository last changed 2026-05-07');
+  assert.match(line('changed').why[0], /mattpocock\/skills, which has 2 skills/);
+  assert.match(line('popularity').title, /400 installs/);
 
   const panel = state.panels[state.panels.length - 1];
   panel.receive({ type: 'openAudit' });
@@ -363,6 +370,30 @@ test('Details shows skills.sh audits, and a flagged one is named in the install 
   const ask = state.messages.pop();
   assert.strictEqual(ask.kind, 'warning');
   assert.match(ask.opts.detail, /^skills\.sh security audits flag it: Snyk \(high risk\)\./);
+});
+
+test('an installed skill gets the summary with no network request; audits are fetched only when asked', async () => {
+  let asked = 0;
+  globalThis.fetch = async () => { asked++; return { ok: true, status: 200, json: async () => ({ audits: [{ provider: 'Socket', status: 'pass' }] }) }; };
+  const before = calls.length;
+  const gamma = api.tree.skills.find(s => s.name === 'gamma');
+  api.showInstalled(gamma);
+  await wait(20);
+  const line = key => lastPosted().summary.lines.find(l => l.key === key);
+  assert.strictEqual(asked, 0);
+  assert.strictEqual(calls.length, before);
+  for (const key of ['audits', 'changed', 'licence', 'popularity']) assert.strictEqual(line(key).state, 'unknown', key);
+  assert.strictEqual(line('audits').canAsk, true);
+
+  state.panels[state.panels.length - 1].receive({ type: 'askAudit' });
+  assert.strictEqual(line('audits').state, 'waiting');
+  await wait(20);
+  assert.strictEqual(asked, 1);
+  assert.strictEqual(line('audits').state, 'none');
+
+  // No recorded source: nothing to ask about.
+  api.showInstalled(api.tree.skills.find(s => s.name === 'alpha'));
+  assert.strictEqual(!!line('audits').canAsk, false);
 });
 
 test("the list adds other agents' skills from the CLI, names their agents, and removes one for every agent", async () => {

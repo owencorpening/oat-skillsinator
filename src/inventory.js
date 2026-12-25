@@ -79,6 +79,21 @@ function readSources(file) {
   }
 }
 
+// The day the skills CLI last installed or updated a skill for all projects, as
+// it recorded it, or ''. It keeps no date for a project's skills.
+function installedOn(skill, home = os.homedir()) {
+  if (skill.scope !== 'user') return '';
+  try {
+    const { skills } = JSON.parse(fs.readFileSync(path.join(home, '.agents', '.skill-lock.json'), 'utf8'));
+    const own = name => (Object.hasOwn(skills, name) ? skills[name] : undefined);
+    const entry = own(skill.name) || own(path.basename(skill.folder));
+    const date = new Date(entry.updatedAt || entry.installedAt);
+    return entry.source === skill.source ? date.toISOString().slice(0, 10) : '';
+  } catch {
+    return '';
+  }
+}
+
 // Claude Code keeps its settings in CLAUDE_CONFIG_DIR when that is set.
 function userSkillsDir(home = os.homedir(), env = process.env) {
   return env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, 'skills') : path.join(home, '.claude', 'skills');
@@ -204,6 +219,6 @@ function agentsOf(skill) {
 }
 
 module.exports = {
-  parseFrontmatter, findSkillFolders, readSources, listSkills, userSkillsDir, projectSkillsDir,
+  parseFrontmatter, findSkillFolders, readSources, installedOn, listSkills, userSkillsDir, projectSkillsDir,
   parseListing, mergeAgentListing, agentsOf
 };

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Details has one summary of a skill: what was checked, what was found and what isn't known. Open a line to see the reason. New in it: whether `SKILL.md` is well formed, links to files that won't be there once installed, when the repository last changed, and the licence. Install counts are shown as popularity. There is no score, and a skill with nothing to look at isn't called safe.
+- Opening Details for an installed skill no longer asks skills.sh for its audits. Open the audits line and choose **Ask skills.sh** to see them.
+
 ## 0.3.0
 
 - A folded **MCP servers** group lists the servers set up for Claude Code, VS Code and Cursor, with the app, the file, and whether each runs on your computer or at a web address. It only reads the settings files and never shows passwords, keys or other values. Hidden when there are none; turn it off with `skillsinator.showMcpServers`.

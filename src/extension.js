@@ -11,6 +11,7 @@ const { search, formatInstalls, skillsShUrl, REPO_RE } = require('./search');
 const cli = require('./cli');
 const { AGENTS, COMMON_COUNT, cleanAgents, agentNames } = require('./agents');
 const { fetchAudit, flaggedText } = require('./audit');
+const { summarize, readFacts, day } = require('./summary');
 const { SkillsTree, labelFolders } = require('./tree');
 const { DetailsPanel } = require('./details');
 const { zipSkill, saveZip } = require('./claudezip');
@@ -274,7 +275,16 @@ function activate(context) {
       fewInstalls: target.installs != null && target.installs < FEW_INSTALLS,
       installedIn: [...new Set(installed.map(placeText))],
       review: r && Object.assign({}, r, { sizeText: formatBytes(r.totalBytes) }),
-      audit: target.audit,
+      summary: r && summarize({
+        review: r,
+        facts: target.facts,
+        audit: target.audit,
+        installs: target.installs,
+        source: target.source,
+        installed: target.kind === 'installed',
+        changed: target.changed,
+        installedOn: target.installedOn
+      }),
       canPackage: !!r
     };
     if (target.kind === 'remote') {
@@ -315,8 +325,9 @@ function activate(context) {
     panel.update(t, stateFor(t));
   }
 
-  // skills.sh's security audits, fetched alongside the review. Only for
-  // skills with a GitHub source; the panel updates when they arrive.
+  // skills.sh's security audits, fetched alongside the review of a search
+  // result, or when asked for on an installed skill. Only for skills with a
+  // GitHub source; the panel updates when they arrive.
   function loadAudit(target) {
     target.audit = undefined;
     if (!REPO_RE.test(target.source || '')) return;
@@ -331,9 +342,10 @@ function activate(context) {
   function showInstalled(skill) {
     const target = { kind: 'installed', name: skill.name, source: REPO_RE.test(skill.source) ? skill.source : '', installs: null, skill };
     panel.show(target, 'Skill: ' + skill.name);
-    loadAudit(target);
     try {
       target.review = reviewFolder(skill.folder);
+      target.facts = readFacts(skill.folder);
+      target.installedOn = inventory.installedOn(skill);
       target.phase = 'ready';
     } catch (e) {
       target.phase = 'error';
@@ -365,6 +377,8 @@ function activate(context) {
       if (!folder) throw new Error('No skill called ' + target.name + ' in ' + target.source + '.');
       target.folder = folder;
       target.review = reviewFolder(folder);
+      target.facts = readFacts(folder, dir);
+      target.changed = await lastChange(dir);
       target.phase = 'ready';
     } catch (e) {
       target.phase = 'error';
@@ -374,6 +388,16 @@ function activate(context) {
     // The download is only needed while this skill is on screen.
     if (!panel.isShowing(target)) cleanup(target);
     panel.update(target, stateFor(target));
+  }
+
+  // A missing date is only "not known": it never stops a review.
+  async function lastChange(dir) {
+    try {
+      const res = await cli.run('git', cli.lastChangeArgs(dir), { timeoutMs: 5000 });
+      return res.code === 0 ? day((res.stdout || '').trim()) : '';
+    } catch {
+      return '';
+    }
   }
 
   function lastLine(text) {
@@ -615,6 +639,12 @@ function activate(context) {
         if (folder) openFile(path.join(folder, 'SKILL.md'));
         break;
       }
+      case 'askAudit':
+        if (target.review && !(target.audit && target.audit.loading)) {
+          loadAudit(target);
+          panel.update(target, stateFor(target));
+        }
+        break;
       case 'openAudit':
         if (target.audit && target.audit.page) vscode.env.openExternal(vscode.Uri.parse(target.audit.page));
         break;

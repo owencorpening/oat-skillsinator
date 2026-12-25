@@ -136,13 +136,16 @@ function linkedFile(target) {
 
 // text: the SKILL.md, as saved or as being edited. folder: where it is, or
 // undefined to leave out the checks that need it. Returns
-// [{ rule, kind, message, line, start, end }], counted from 0, in order.
+// [{ rule, kind, message, line, start, end }], counted from 0, in order. A
+// link-missing also has `file`, the path as written.
 function lintSkill(text, { folder, exists = fs.existsSync } = {}) {
   const lines = text.replace(/^\ufeff/, '').split(/\r?\n/);
   const found = [];
-  const add = (rule, message, line, start = 0, end = undefined) => {
+  const add = (rule, message, line, start = 0, end = undefined, file = undefined) => {
     const length = (lines[line] || '').length;
-    found.push({ rule, kind: RULES[rule], message, line, start: Math.min(start, length), end: end === undefined ? length : Math.min(end, length) });
+    const f = { rule, kind: RULES[rule], message, line, start: Math.min(start, length), end: end === undefined ? length : Math.min(end, length) };
+    if (file !== undefined) f.file = file;
+    found.push(f);
   };
 
   const isRule = line => /^---[ \t]*$/.test(line || '');
@@ -257,7 +260,7 @@ function lintSkill(text, { folder, exists = fs.existsSync } = {}) {
         const file = linkedFile(link.target);
         if (!file) continue;
         if (!known.has(file)) known.set(file, exists(path.resolve(folder, file)));
-        if (!known.get(file)) add('link-missing', `There is no file "${file}" in the skill's folder. Fix the path, which starts at the folder SKILL.md is in, or add the file.`, from + i, link.start, link.end);
+        if (!known.get(file)) add('link-missing', `There is no file "${file}" in the skill's folder. Fix the path, which starts at the folder SKILL.md is in, or add the file.`, from + i, link.start, link.end, file);
       }
     });
   }
