@@ -280,6 +280,12 @@
         "icon": "$(search)"
       },
       {
+        "command": "skillsinator.suggest",
+        "title": "Suggest Skills for a Task…",
+        "category": "Skills",
+        "icon": "$(lightbulb)"
+      },
+      {
         "command": "skillsinator.refresh",
         "title": "Refresh",
         "category": "Skills",
@@ -368,9 +374,14 @@
           "group": "navigation@1"
         },
         {
-          "command": "skillsinator.refresh",
+          "command": "skillsinator.suggest",
           "when": "view == skillsinator.installed && skillsinator.mode != search",
           "group": "navigation@2"
+        },
+        {
+          "command": "skillsinator.refresh",
+          "when": "view == skillsinator.installed && skillsinator.mode != search",
+          "group": "navigation@3"
         },
         {
           "command": "skillsinator.showOutput",
