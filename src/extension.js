@@ -15,6 +15,7 @@ const { SkillsTree, labelFolders } = require('./tree');
 const { DetailsPanel } = require('./details');
 const { zipSkill, saveZip } = require('./claudezip');
 const { startSkillChecks } = require('./skillcheck');
+const mcp = require('./mcp');
 
 const FEW_INSTALLS = 1000;
 const CLAUDE_AI = 'https://claude.ai';
@@ -36,6 +37,7 @@ function activate(context) {
     // Downloads left by an earlier session (VS Code closed mid-review).
     fs.rmSync(reviewsRoot, { recursive: true, force: true });
     loadAgentListing();
+    watchMcp();
   }
   const register = (id, fn) => vscode.commands.registerCommand(id, (...args) => {
     start();
@@ -175,9 +177,68 @@ function activate(context) {
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       watch();
+      watchMcp();
       refreshSoon();
     })
   );
+  // ---- MCP servers ------------------------------------------------------
+  // Only listed. Kept apart from the skills refresh: Claude Code rewrites
+  // ~/.claude.json all the time, and that must not run the skills CLI.
+  const showsMcp = () => vscode.workspace.getConfiguration('skillsinator').get('showMcpServers') !== false;
+  const mcpOptions = () => {
+    const name = vscode.env.appName || '';
+    return {
+      roots: openFolders().map(f => f.root),
+      // <User folder>/globalStorage/<this extension>
+      codeUserDir: path.dirname(path.dirname(context.globalStorageUri.fsPath)),
+      editor: !name || name === 'Visual Studio Code' ? 'VS Code' : name
+    };
+  };
+  let mcpShown = '';
+  function loadMcp() {
+    if (!started) return;
+    let found = { servers: [], notes: [], missing: 0 };
+    let log = '';
+    if (showsMcp()) {
+      try {
+        found = mcp.listServers(mcpOptions());
+        log = 'MCP servers: ' + found.servers.length + ' listed, ' + found.missing + ' settings files not there (normal).' +
+          found.notes.map(n => '\n  ' + mcp.tilde(n.file) + ' ' + n.text + '.').join('');
+      } catch {
+        // Not the error itself: it could quote the file.
+        log = "MCP servers: couldn't be listed.";
+      }
+    }
+    const now = JSON.stringify(found);
+    if (now === mcpShown) return;
+    mcpShown = now;
+    if (log) output.appendLine(log);
+    tree.setMcp(found);
+  }
+  let mcpTimer;
+  const loadMcpSoon = () => {
+    clearTimeout(mcpTimer);
+    mcpTimer = setTimeout(loadMcp, 300);
+  };
+  let mcpWatchers = [];
+  function watchMcp() {
+    if (!started) return;
+    mcpWatchers.forEach(w => w.dispose());
+    const files = showsMcp() ? [...new Set(mcp.settingsFiles(mcpOptions()).map(f => f.file))] : [];
+    mcpWatchers = files.map(file => {
+      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), path.basename(file)));
+      w.onDidCreate(loadMcpSoon);
+      w.onDidChange(loadMcpSoon);
+      w.onDidDelete(loadMcpSoon);
+      return w;
+    });
+    loadMcp();
+  }
+  context.subscriptions.push(
+    { dispose: () => { clearTimeout(mcpTimer); mcpWatchers.forEach(w => w.dispose()); } },
+    vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration('skillsinator.showMcpServers')) watchMcp(); })
+  );
+
   tree.refresh();
   if (view.visible) start();
   else context.subscriptions.push(view.onDidChangeVisibility(e => { if (e.visible) start(); }));
@@ -679,8 +740,13 @@ function activate(context) {
 
   context.subscriptions.push(
     register('skillsinator.find', find),
+    register('skillsinator.openMcpSettings', node => {
+      const of = node && (node.server || node.note);
+      if (of) return openFile(of.file);
+    }),
     register('skillsinator.refresh', () => {
       tree.refresh();
+      loadMcp();
       rerender();
       loadAgentListing();
     }),
