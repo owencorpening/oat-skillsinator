@@ -2,6 +2,7 @@
 // a command line is checked first, and commands run without a shell (except
 // npx on Windows, which needs one; the checks keep that safe).
 
+const fs = require('fs');
 const { spawn } = require('child_process');
 const { REPO_RE, SKILL_RE } = require('./search');
 const { isAgent, DEFAULT_AGENTS } = require('./agents');
@@ -65,12 +66,42 @@ function display(cmd, args) {
   return [cmd, ...args].join(' ');
 }
 
-// Run a command; resolves { code, output }. onData gets output as it comes.
+// Text from a command, safe to show: no passwords or keys. A web address loses
+// its user name, password and query, where tokens go.
+const KEY_RE = /\b(gh[a-z]_|github_pat_|glpat-|npm_(?=[A-Za-z0-9]{30})|sk-|xox[a-z]-)[\w-]{8,}/g;
+function redact(text) {
+  return String(text == null ? '' : text)
+    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)([^\s'"<>]*)/gi, (_, scheme, rest) => {
+      const [, host, after] = /^([^/?#]*)(.*)$/s.exec(rest);
+      return scheme + host.slice(host.lastIndexOf('@') + 1) + after.replace(/[?#].*$/s, '?…');
+    })
+    .replace(/((?:proxy-)?authorization\s*[:=]\s*)(?:(?:basic|bearer|token)\s+)?\S+/gi, '$1…')
+    .replace(/(_(?:authToken|password|auth)\s*[:=]\s*)\S+/gi, '$1…')
+    .replace(KEY_RE, '$1…');
+}
+
+// Ends a command and whatever it started: npx runs the skills CLI as a child
+// of its own, which would otherwise carry on and keep us waiting.
+function stop(child) {
+  if (process.platform === 'win32') return child.kill();
+  try {
+    process.kill(-child.pid, 'SIGTERM');
+  } catch {
+    child.kill();
+  }
+}
+
+// Run a command; resolves { code, output, stdout, timedOut, cancelled }.
+// onData gets the output line by line, already redacted; `output` and `stdout`
+// are not, so redact what is shown of them.
 function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
   return new Promise((resolve, reject) => {
     const win = process.platform === 'win32';
+    // Node would call this ENOENT too, as if the command were missing.
+    if (cwd && !fs.existsSync(cwd)) return reject(new Error("the folder isn't there: " + cwd));
     const child = spawn(win && cmd === 'npx' ? 'npx.cmd' : cmd, args, {
       cwd,
+      detached: !win, // its own process group, for stop()
       shell: win && cmd === 'npx',
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
@@ -86,16 +117,29 @@ function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
     });
     let output = '';
     let stdout = '';
-    const take = isOut => chunk => {
-      const text = chunk.toString().replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
-      output += text;
-      if (isOut) stdout += text;
-      if (onData) onData(text);
+    let timedOut = false;
+    let cancelled = false;
+    // Whole lines only, so a color code or a key that comes in two pieces is
+    // still seen as one. flush() takes what is left at the end.
+    const take = (stream, isOut) => {
+      let rest = '';
+      const pass = text => {
+        const plain = text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
+        output += plain;
+        if (isOut) stdout += plain;
+        if (plain && onData) onData(redact(plain));
+      };
+      stream.setEncoding('utf8');
+      stream.on('data', chunk => {
+        const lines = (rest + chunk).split(/(?<=\n)/);
+        rest = lines.at(-1).endsWith('\n') ? '' : lines.pop();
+        pass(lines.join(''));
+      });
+      return () => pass(rest);
     };
-    child.stdout.on('data', take(true));
-    child.stderr.on('data', take(false));
-    const timer = setTimeout(() => child.kill(), timeoutMs);
-    const sub = token && token.onCancellationRequested(() => child.kill());
+    const flush = [take(child.stdout, true), take(child.stderr, false)];
+    const timer = setTimeout(() => { timedOut = true; stop(child); }, timeoutMs);
+    const sub = token && token.onCancellationRequested(() => { cancelled = true; stop(child); });
     child.on('error', err => {
       clearTimeout(timer);
       if (sub) sub.dispose();
@@ -104,9 +148,10 @@ function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
     child.on('close', code => {
       clearTimeout(timer);
       if (sub) sub.dispose();
-      resolve({ code, output, stdout });
+      flush.forEach(f => f());
+      resolve({ code, output, stdout, timedOut, cancelled });
     });
   });
 }
 
-module.exports = { SKILLS_CLI, addArgs, removeArgs, listArgs, cloneArgs, lastChangeArgs, display, run };
+module.exports = { SKILLS_CLI, addArgs, removeArgs, listArgs, cloneArgs, lastChangeArgs, display, redact, run };
