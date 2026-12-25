@@ -5,6 +5,11 @@
 - **Skills: Suggest Skills for a Task…**, also the light bulb in the Skills view: type what you're about to do, and see which installed skills fit, best first, with the words that matched. Choose one for its Details, or copy its name for the chat. It only suggests, and it works on your computer without sending anything. Skills with nearly the same description are pointed out.
 - Details has one summary of a skill: what was checked, what was found and what isn't known. Open a line to see the reason. New in it: whether `SKILL.md` is well formed, links to files that won't be there once installed, when the repository last changed, and the licence. Install counts are shown as popularity. There is no score, and a skill with nothing to look at isn't called safe.
 - Opening Details for an installed skill no longer asks skills.sh for its audits. Open the audits line and choose **Ask skills.sh** to see them.
+- Installing: a skill of the same name that is already there is named in the confirmation, because installing replaces it. When that install failed, it was reported as done; now it says it failed. Only a skill whose review finished can be installed.
+- Removing a copy of a skill kept in a subfolder no longer removes the installed skill of the same name. For a skill that is a link, the confirmation says that only the link goes.
+- Cancel now stops the install. Before, it went on in the background and the window waited for it.
+- The review stops, and says so, when it can't read a file or folder. Before, a folder it couldn't read was left out without a word. It also no longer follows a link that leads out of the downloaded repository.
+- Error messages say what happened and what to do next, and passwords and keys are taken out of them and of the Skillsinator output.
 
 ## 0.3.0
 

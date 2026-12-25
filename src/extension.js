@@ -20,6 +20,7 @@ const { startSkillChecks } = require('./skillcheck');
 const mcp = require('./mcp');
 
 const FEW_INSTALLS = 1000;
+const REVEAL = 'Reveal Folder';
 const CLAUDE_AI = 'https://claude.ai';
 
 function activate(context) {
@@ -116,7 +117,7 @@ function activate(context) {
         } catch (e) {
           if (!listingWarned) {
             listingWarned = true;
-            output.appendLine("Couldn't list other agents' skills: " + e.message + '. Showing Claude Code skills only.');
+            output.appendLine("Couldn't list other agents' skills: " + cli.redact(e.message) + '. Showing Claude Code skills only.');
           }
         }
         if (parsed) {
@@ -319,8 +320,14 @@ function activate(context) {
       // Follow the skill if it was removed or reinstalled.
       const now = tree.skills.find(s => s.folder === t.skill.folder && s.scope === t.skill.scope && s.root === t.skill.root);
       if (!now) {
+        t.gone = true;
         t.phase = 'error';
         t.error = t.name + ' is no longer installed.';
+      } else if (t.gone) {
+        // Back again, perhaps as another version: review what is there now.
+        t.gone = false;
+        t.skill = now;
+        reviewInstalled(t);
       } else t.skill = now;
     }
     panel.update(t, stateFor(t));
@@ -343,6 +350,13 @@ function activate(context) {
   function showInstalled(skill) {
     const target = { kind: 'installed', name: skill.name, source: REPO_RE.test(skill.source) ? skill.source : '', installs: null, skill };
     panel.show(target, 'Skill: ' + skill.name);
+    reviewInstalled(target);
+    panel.update(target, stateFor(target));
+  }
+
+  function reviewInstalled(target) {
+    const { skill } = target;
+    target.error = undefined;
     try {
       target.review = reviewFolder(skill.folder);
       target.facts = readFacts(skill.folder);
@@ -352,7 +366,6 @@ function activate(context) {
       target.phase = 'error';
       target.error = e.message;
     }
-    panel.update(target, stateFor(target));
   }
 
   async function showRemote(result) {
@@ -366,6 +379,8 @@ function activate(context) {
     loadAudit(target);
     target.phase = 'reviewing';
     target.review = undefined;
+    target.folder = undefined;
+    target.error = undefined;
     panel.update(target, stateFor(target));
     const dir = path.join(reviewsRoot, crypto.randomBytes(8).toString('hex'));
     target.downloadDir = dir;
@@ -373,9 +388,12 @@ function activate(context) {
       fs.mkdirSync(reviewsRoot, { recursive: true });
       output.appendLine('$ ' + cli.display('git', cli.cloneArgs(target.source, dir)));
       const res = await cli.run('git', cli.cloneArgs(target.source, dir), { timeoutMs: 120000 });
-      if (res.code !== 0) throw new Error("Couldn't download " + target.source + ' from GitHub. ' + lastLine(res.output));
+      if (res.code !== 0) {
+        if (res.output) output.appendLine(cli.redact(res.output.trim()));
+        throw new Error("Couldn't download " + target.source + ' from GitHub. ' + whyNoDownload(res));
+      }
       const folder = findSkillFolder(dir, target.name);
-      if (!folder) throw new Error('No skill called ' + target.name + ' in ' + target.source + '.');
+      if (!folder) throw new Error('No skill called ' + target.name + ' in ' + target.source + '. It may have moved or been renamed: look for it on GitHub.');
       target.folder = folder;
       target.review = reviewFolder(folder);
       target.facts = readFacts(folder, dir);
@@ -383,11 +401,16 @@ function activate(context) {
       target.phase = 'ready';
     } catch (e) {
       target.phase = 'error';
-      target.error = e.code === 'ENOENT' ? 'Reviewing needs Git, which wasn’t found. Install Git, then try again.' : e.message;
-      output.appendLine(String(e.message));
+      const noGit = e.code === 'ENOENT' && /^spawn/.test(e.syscall || '');
+      target.error = noGit ? 'Reviewing needs Git, which wasn’t found. Install Git, then try again.' : cli.redact(e.message);
+      output.appendLine(target.error);
     }
-    // The download is only needed while this skill is on screen.
-    if (!panel.isShowing(target)) cleanup(target);
+    // The download is only needed while this skill is on screen. Closing it
+    // deletes the folder, but Git may have written more since.
+    if (!panel.isShowing(target)) {
+      cleanup(target);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
     panel.update(target, stateFor(target));
   }
 
@@ -401,10 +424,21 @@ function activate(context) {
     }
   }
 
-  function lastLine(text) {
-    const lines = String(text || '').trim().split(/\r?\n/);
-    return lines[lines.length - 1] || '';
+  // What went wrong with a download, and what to do about it.
+  function whyNoDownload(res) {
+    const said = String(res.output || '');
+    if (res.timedOut) return 'It took too long and was stopped. Check your internet connection, then try again.';
+    if (/could not read Username|Authentication failed|Repository not found/i.test(said)) return 'The repository is private, or no longer there.';
+    if (/could not resolve host|failed to connect|connection (timed out|refused|reset)/i.test(said)) return 'Check your internet connection, then try again.';
+    const last = cli.redact(said.trim().split(/\r?\n/).pop()).slice(0, 300);
+    return (last ? 'Git said: ' + last.replace(/\.$/, '') + '. ' : '') + 'Try again, or see Skills: Show Output.';
   }
+
+  // How a run of the skills CLI ended, when it didn't work.
+  const howItEnded = res => (res.error ? cli.redact(res.error.message)
+    : res.timedOut ? 'it took too long and was stopped'
+      : 'the skills CLI stopped with ' + (res.code === null || res.code === undefined ? 'no exit code' : 'exit code ' + res.code));
+  const noTool = e => !!e && e.code === 'ENOENT';
 
   function warningsText(r) {
     if (!r) return '';
@@ -412,6 +446,7 @@ function activate(context) {
     if (r.codeFiles.length) w.push('it has ' + r.codeFiles.length + ' file' + (r.codeFiles.length === 1 ? '' : 's') + ' that can run code');
     if (r.downloads.length) w.push('it mentions downloads or installs');
     if (r.hooks.length) w.push('it mentions hooks');
+    if (r.truncated || r.unread.length) w.push('some of it was too big to check');
     if (r.steering.length) {
       w.push(r.steering.length + (r.moreSteering ? '+' : '') + ' line' + (r.steering.length === 1 ? '' : 's') +
         ' may try to steer the agent (possible, not certain; Details lists ' + (r.steering.length === 1 ? 'it' : 'them') + ')');
@@ -451,9 +486,17 @@ function activate(context) {
     if (scope === 'project' && !trusted()) return needTrust();
     const cwd = scope === 'user' ? os.homedir() : projectRoot();
     if (!cwd) return;
+    // Only what was reviewed, and not twice at once. The page hides the button,
+    // but a click can arrive late.
+    const reviewed = () => target.phase === 'ready' && !!target.review;
+    if (!reviewed()) return;
     const where = forText(scope);
+    // The CLI empties the folder of a skill with this name before it installs.
+    const there = tree.skills.find(s => s.name === target.name && s.scope === scope && (scope === 'user' || s.root === cwd));
+    const replaces = there ? 'A skill called ' + target.name + ' is already there' + (there.source ? ', from ' + there.source : '') +
+      '. Installing replaces it, with any changes you made.\n\n' : '';
     const audited = flaggedText(target.audit);
-    const flagged = (audited ? 'skills.sh security audits flag it: ' + audited + '.\n\n' : '') + warningsText(target.review);
+    const flagged = replaces + (audited ? 'skills.sh security audits flag it: ' + audited + '.\n\n' : '') + warningsText(target.review);
     const ask = flagged ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
     let agents = savedAgents();
     let args;
@@ -461,7 +504,7 @@ function activate(context) {
       try {
         args = cli.addArgs({ source: target.source, skill: target.name, scope, agents });
       } catch (e) {
-        vscode.window.showErrorMessage(e.message);
+        vscode.window.showErrorMessage(e.message + '. Nothing was installed.');
         return;
       }
       const pick = await ask(
@@ -475,9 +518,15 @@ function activate(context) {
       const chosen = await chooseAgents(agents);
       if (chosen) {
         agents = chosen;
-        await vscode.workspace.getConfiguration('skillsinator').update('installFor', agents, vscode.ConfigurationTarget.Global);
+        try {
+          await vscode.workspace.getConfiguration('skillsinator').update('installFor', agents, vscode.ConfigurationTarget.Global);
+        } catch {
+          // Not waited for: the install goes on with the choice.
+          vscode.window.showWarningMessage("Your choice of agents is used now, but couldn't be saved for next time. Check your settings.json for mistakes.");
+        }
       }
     }
+    if (!reviewed()) return;
 
     target.phase = 'working';
     target.working = 'Installing ' + target.name + '…';
@@ -498,9 +547,13 @@ function activate(context) {
     // Claude Code's folders are read straight away; other agents' only once
     // the CLI's listing comes back, so for them its exit code is the check.
     const forClaude = agents.includes('claude-code');
-    const ok = forClaude ? tree.skills.some(s => s.name === target.name && s.scope === scope && !s.otherAgents) : res.code === 0;
+    const present = tree.skills.some(s => s.name === target.name && s.scope === scope && !s.otherAgents);
+    // A copy that was there before says nothing about a run that failed.
+    const ok = !res.cancelled && (forClaude ? present && (res.code === 0 || !there) : res.code === 0);
     panel.update(target, stateFor(target));
-    if (ok) {
+    if (res.cancelled) {
+      vscode.window.showInformationMessage('Installing ' + target.name + ' was cancelled. Part of it may be there: check the list before you try again.');
+    } else if (ok) {
       const next = agents.length === 1 && forClaude
         ? 'Start a new Claude Code session to use it.'
         : 'Start a new session in ' + agentNames(agents) + ' to use it.';
@@ -514,10 +567,12 @@ function activate(context) {
         const skill = tree.skills.find(s => s.name === target.name && s.scope === scope);
         if (skill) view.reveal({ kind: 'skill', skill }, { select: true, focus: true, expand: true });
       }
-    } else if (res.error && res.error.code === 'ENOENT') {
+    } else if (noTool(res.error)) {
       needNode();
     } else {
-      const more = await vscode.window.showErrorMessage(target.name + " didn't install.", 'Show output');
+      const why = res.code === 0 ? "the command finished, but the skill isn't in the list" : howItEnded(res);
+      const more = await vscode.window.showErrorMessage(
+        target.name + " didn't install: " + why + '. Choose Show output to see what it said, then try again.', 'Show output');
       if (more) output.show(true);
     }
   }
@@ -550,7 +605,7 @@ function activate(context) {
       if (!fs.existsSync(path.join(folder, 'SKILL.md'))) throw new Error('its files are no longer here. Open it again and retry');
       file = saveZip(downloadsDir(), target.name, zipSkill(folder, target.name));
     } catch (e) {
-      vscode.window.showErrorMessage("Couldn't package " + target.name + ': ' + e.message + '.');
+      vscode.window.showErrorMessage("Couldn't package " + target.name + ': ' + e.message.replace(/\.$/, '') + '.');
       return;
     }
     output.appendLine('Packaged ' + target.name + ' for claude.ai: ' + file);
@@ -568,7 +623,11 @@ function activate(context) {
     if (skill.synced) return;
     if (skill.scope === 'project' && !trusted()) return needTrust();
     const where = whereText(skill);
-    const useCli = !!skill.source && skill.name === path.basename(skill.folder);
+    // The CLI goes by name, in the agent's own folder. A copy kept deeper, in a
+    // group, has the same name: the CLI would take the other one.
+    const top = skill.scope === 'user' ? inventory.userSkillsDir() : inventory.projectSkillsDir(skill.root);
+    const useCli = !!skill.source && skill.name === path.basename(skill.folder) &&
+      (!!skill.otherAgents || path.dirname(skill.folder) === top);
     let args;
     if (useCli) {
       try {
@@ -581,14 +640,15 @@ function activate(context) {
     const forWhom = others.length ? 'For every agent that reads it: ' + others.join(', ') + '.\n\n' : '';
     const detail = forWhom + (args
       ? 'This runs:\n' + cli.display('npx', args)
-      : 'Moves this folder to the trash:\n' + skill.folder);
+      : trashText(skill.folder));
     const pick = await vscode.window.showWarningMessage('Remove ' + skill.name + ' from ' + where + '?', { modal: true, detail }, 'Remove');
     if (pick !== 'Remove') return;
+    let res = { code: 0 };
     try {
       if (args) {
         const cwd = skill.scope === 'user' ? os.homedir() : skill.root;
         output.appendLine('$ ' + cli.display('npx', args) + '   (in ' + cwd + ')');
-        await vscode.window.withProgress(
+        res = await vscode.window.withProgress(
           { location: vscode.ProgressLocation.Notification, title: 'Removing ' + skill.name },
           () => cli.run('npx', args, { cwd, onData: t => output.append(t) })
         );
@@ -596,19 +656,37 @@ function activate(context) {
         await vscode.workspace.fs.delete(vscode.Uri.file(skill.folder), { recursive: true, useTrash: true });
       }
     } catch (e) {
-      if (e.code === 'ENOENT') return needNode();
-      vscode.window.showErrorMessage("Couldn't remove " + skill.name + ': ' + e.message);
+      if (args && noTool(e)) return needNode();
+      vscode.window.showErrorMessage("Couldn't remove " + skill.name + ': ' + cli.redact(e.message).replace(/\.$/, '') +
+        '. Right-click it and choose ' + REVEAL + ' to look at its folder.');
       return;
     }
     tree.refresh();
     rerender();
     loadAgentListing();
     if (fs.existsSync(skill.folder)) {
-      const more = await vscode.window.showErrorMessage(skill.name + ' is still installed.', 'Show output');
+      const more = await vscode.window.showErrorMessage(
+        skill.name + ' is still installed: ' + (res.code === 0 ? 'the command finished, but its folder is still there' : howItEnded(res)) +
+        '. Choose Show output to see what it said, then try again.', 'Show output');
       if (more) output.show(true);
     } else {
       vscode.window.showInformationMessage('Removed ' + skill.name + ' from ' + where + '.');
     }
+  }
+
+  // What goes to the trash, named by where it really is: a link on its own, or
+  // a folder that is reached through one.
+  function trashText(folder) {
+    let real = folder;
+    let isLink = false;
+    try {
+      isLink = fs.lstatSync(folder).isSymbolicLink();
+      real = fs.realpathSync(folder);
+    } catch {
+      // Gone already: the removal will say so.
+    }
+    if (isLink) return 'Moves only the link to the trash:\n' + folder + '\n\nThe folder it points to stays:\n' + real;
+    return 'Moves this folder to the trash:\n' + folder + (real === folder ? '' : '\n\nIt is reached through a link. The folder itself is:\n' + real);
   }
 
   async function needNode() {
@@ -619,8 +697,13 @@ function activate(context) {
     if (pick) vscode.env.openExternal(vscode.Uri.parse('https://nodejs.org/'));
   }
 
-  function openFile(file) {
-    return vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true });
+  async function openFile(file) {
+    try {
+      await vscode.window.showTextDocument(vscode.Uri.file(file), { preview: true });
+    } catch (e) {
+      vscode.window.showErrorMessage("Couldn't open " + path.basename(file) + ': ' + e.message.replace(/\.$/, '') +
+        '. If it was moved or deleted, choose Refresh in the Skills view.');
+    }
   }
 
   function handleMessage(msg, target) {
@@ -633,7 +716,7 @@ function activate(context) {
         packageForClaudeAi(target);
         break;
       case 'retry':
-        if (target.kind === 'remote') reviewRemote(target);
+        if (target.kind === 'remote' && target.phase === 'error') reviewRemote(target);
         break;
       case 'openSkillMd': {
         const folder = target.kind === 'remote' ? target.folder : target.skill.folder;

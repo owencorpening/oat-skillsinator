@@ -20,13 +20,18 @@ const COMMENTS_IN = new Set(['.md', '.mdx', '.markdown', '.html', '.htm', '.txt'
 const MAX_FILES = 2000;
 const MAX_SCAN_BYTES = 1024 * 1024;
 
-function walk(dir, base = dir, out = []) {
-  let entries;
+// Reads one thing for the review. What can't be read stops the review: passing
+// over it would make a skill look checked when it wasn't.
+function must(read, rel) {
   try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch {
-    return out;
+    return read();
+  } catch (e) {
+    throw new Error("Couldn't read " + visible(rel) + ' in this skill (' + (e.code || e.message) + "), so it can't be reviewed.");
   }
+}
+
+function walk(dir, base = dir, out = []) {
+  const entries = must(() => fs.readdirSync(dir, { withFileTypes: true }), path.relative(base, dir) || 'the folder');
   for (const e of entries) {
     if (out.length >= MAX_FILES) break;
     if (e.name === '.git') continue;
@@ -69,7 +74,7 @@ function addSteering(steering, rel, found) {
 function reviewFolder(dir) {
   const skillFile = path.join(dir, 'SKILL.md');
   if (!fs.existsSync(skillFile)) throw new Error('No SKILL.md in ' + dir);
-  const frontmatter = parseFrontmatter(fs.readFileSync(skillFile, 'utf8'));
+  const frontmatter = parseFrontmatter(must(() => fs.readFileSync(skillFile, 'utf8'), 'SKILL.md'));
   const entries = walk(dir);
   const files = [];
   const codeFiles = [];
@@ -88,21 +93,16 @@ function reviewFolder(dir) {
       files.push({ path: rel, size: 0 });
       continue;
     }
-    let st;
-    try {
-      st = fs.statSync(entry.full);
-    } catch {
-      continue;
-    }
+    const st = must(() => fs.statSync(entry.full), rel);
     totalBytes += st.size;
     files.push({ path: rel, size: st.size });
     const executable = (st.mode & 0o111) !== 0;
     if (CODE_EXTENSIONS.has(path.extname(rel).toLowerCase()) || executable) codeFiles.push(rel);
     if (st.size > MAX_SCAN_BYTES) {
-      if (looksLikeText(entry.full)) unread.push(visible(rel));
+      if (must(() => looksLikeText(entry.full), rel)) unread.push(visible(rel));
       continue;
     }
-    const buf = fs.readFileSync(entry.full);
+    const buf = must(() => fs.readFileSync(entry.full), rel);
     if (isBinary(buf)) continue;
     const text = buf.toString('utf8');
     if (HOOK_RE.test(text)) hooks.push(rel);
@@ -136,11 +136,20 @@ function reviewFolder(dir) {
 
 // Find the folder of the skill called `name` in a downloaded repo. Where a
 // repo has copies for several tools, prefer .claude/skills, then skills/,
-// then plugin/skills/, then the shallowest match anywhere.
+// then plugin/skills/, then the shallowest match anywhere. A repo can hold
+// links: one that leads out of it, into the user's own files, doesn't count.
 function findSkillFolder(repoDir, name) {
+  const root = fs.realpathSync(repoDir) + path.sep;
+  const inside = file => {
+    try {
+      return fs.realpathSync(file).startsWith(root);
+    } catch {
+      return false; // not there
+    }
+  };
   for (const rel of ['.claude/skills', 'skills', 'plugin/skills']) {
     const folder = path.join(repoDir, rel, name);
-    if (fs.existsSync(path.join(folder, 'SKILL.md'))) return folder;
+    if (inside(path.join(folder, 'SKILL.md'))) return folder;
   }
   const matches = [];
   (function search(dir, depth) {
@@ -155,7 +164,7 @@ function findSkillFolder(repoDir, name) {
       if (e.name === '.git' || e.name === 'node_modules' || !e.isDirectory()) continue;
       const full = path.join(dir, e.name);
       const file = path.join(full, 'SKILL.md');
-      if (fs.existsSync(file)) {
+      if (inside(file)) {
         try {
           const fm = parseFrontmatter(fs.readFileSync(file, 'utf8'));
           if (fm.name === name || (!fm.name && e.name === name)) matches.push(full);
@@ -168,8 +177,8 @@ function findSkillFolder(repoDir, name) {
   })(repoDir, 0);
   // A SKILL.md at the root of the repo counts too.
   const rootFile = path.join(repoDir, 'SKILL.md');
-  if (fs.existsSync(rootFile)) {
-    const fm = parseFrontmatter(fs.readFileSync(rootFile, 'utf8'));
+  if (inside(rootFile)) {
+    const fm = parseFrontmatter(must(() => fs.readFileSync(rootFile, 'utf8'), 'SKILL.md'));
     if (fm.name === name) matches.push(repoDir);
   }
   matches.sort((a, b) => a.split(path.sep).length - b.split(path.sep).length);
