@@ -38,6 +38,7 @@ ul.findings { list-style: none; padding: 0; margin: 0; }
 .finding-body { min-width: 0; }
 ul.plain { list-style: none; padding: 0; margin: 4px 0 0; }
 ul.plain li { padding: 1px 0; }
+ul.steering li { padding: 4px 0; }
 
 details { margin: 12px 0 0; }
 summary { cursor: pointer; color: var(--vscode-textLink-foreground); }
