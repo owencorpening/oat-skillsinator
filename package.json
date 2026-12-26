@@ -49,6 +49,7 @@
   "main": "./src/extension.js",
   "scripts": {
     "test": "node --test test/*.test.js",
+    "test:vscode": "npm ci --prefix test/vscode --no-audit --no-fund && node test/vscode/run.js",
     "package": "npx --yes @vscode/vsce@4.1.1 package"
   },
   "contributes": {

@@ -1,2 +1,4 @@
 *.vsix
 node_modules/
+test/vscode/.vscode-test/
+test/vscode/failures/

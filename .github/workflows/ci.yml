@@ -46,6 +46,26 @@ jobs:
           node-version: 24
       - run: npm test
 
+  # The stand-in in test/ can't know what VS Code really does. Oldest supported and current, one after the other.
+  vscode:
+    name: In a real VS Code
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # The oldest VS Code needs a screen, and Xvfb is a made-up one.
+      - run: command -v Xvfb || (sudo apt-get update && sudo apt-get install -y xvfb)
+      - run: npm run test:vscode
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: vscode-test-failures
+          path: test/vscode/failures
+          if-no-files-found: ignore
+
   private-names:
     name: Private names check
     runs-on: ubuntu-latest

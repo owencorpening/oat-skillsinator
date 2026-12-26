@@ -101,7 +101,7 @@ In a folder you haven't trusted, you can still see your MCP servers, and browse,
 
 ## Windows and macOS
 
-The tests run on Windows, macOS and Linux for every change. Skillsinator reads Claude Code's folders itself; for every other agent, the skills CLI decides where a skill goes. Compared with each agent's own documentation (skills for all projects):
+The tests run on Windows, macOS and Linux for every change. On Linux, some also run in a real VS Code, the oldest supported version and the current one: `npm run test:vscode`, with nothing from your own VS Code or skills (the oldest needs `xvfb`). Skillsinator reads Claude Code's folders itself; for every other agent, the skills CLI decides where a skill goes. Compared with each agent's own documentation (skills for all projects):
 
 | Agent | macOS | Windows |
 |---|---|---|

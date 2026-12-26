@@ -48,7 +48,9 @@ class DetailsPanel {
         localResourceRoots: [this.mediaUri],
         retainContextWhenHidden: false
       });
-      this.panel.iconPath = new vscode.ThemeIcon('book');
+      // Pictures: a ThemeIcon here is an empty gap in older VS Code versions.
+      const icon = name => vscode.Uri.joinPath(this.mediaUri, name);
+      this.panel.iconPath = { light: icon('skills-light.svg'), dark: icon('skills-dark.svg') };
       this.panel.webview.html = html(this.panel.webview, this.mediaUri);
       this.panel.webview.onDidReceiveMessage(msg => {
         // The page asks for the current state when it (re)loads.
