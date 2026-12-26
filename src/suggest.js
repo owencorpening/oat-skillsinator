@@ -56,7 +56,8 @@ function wordsOf(text) {
 // What a description says the skill is for. "Do not use for spreadsheets" would match on just the wrong word.
 function purpose(description) {
   return String(description || '')
-    .split(/(?<=[.!?;])\s+|\n+/)
+    // Every line end that "." stops at. With one left in a part, ".*$" below starts over at each match: very slow.
+    .split(/(?<=[.!?;])\s+|[\n\r\u2028\u2029]+/)
     .map(part => part.replace(/\b(?:not (?:for|to be used|intended)|(?:do not|don't|never) use|instead of|rather than)\b.*$/i, ''))
     .filter(part => !/^\W*(?:not|never|do not|don't|avoid|skip)\b/i.test(part))
     .join(' ');
@@ -64,11 +65,16 @@ function purpose(description) {
 
 const NAME_BONUS = 1.5;
 const WEAK_SHARE = 0.25;
+// Characters read of a description or a name. It's done again for each letter typed, so one endless description would
+// freeze the editor. The specification allows 1,024.
+const MAX_READ = 10000;
+
+const start = text => String(text || '').slice(0, MAX_READ);
 
 function read(skill) {
   const words = new Map(); // stem -> the word as the skill has it
-  for (const { word, stem } of wordsOf(purpose(skill.description))) if (!words.has(stem)) words.set(stem, word);
-  const name = new Map(wordsOf(skill.name).map(({ word, stem }) => [stem, word]));
+  for (const { word, stem } of wordsOf(purpose(start(skill.description)))) if (!words.has(stem)) words.set(stem, word);
+  const name = new Map(wordsOf(start(skill.name)).map(({ word, stem }) => [stem, word]));
   return { skill, words, name };
 }
 
@@ -113,4 +119,4 @@ function lookalikes(skills) {
   return pairs;
 }
 
-module.exports = { suggest, lookalikes, stem, wordsOf, purpose };
+module.exports = { suggest, lookalikes, stem, wordsOf, purpose, MAX_READ };
