@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Fails if any pattern in PRIVATE_NAMES appears anywhere in the repo.
+# Fails if any pattern in PRIVATE_NAMES appears anywhere in the repo, or if
+# something couldn't be checked. Tests: test/private-names.test.js
 #
 # PRIVATE_NAMES holds one pattern per line (extended regular expressions,
 # matched without regard to case). The patterns live only in that variable,
@@ -49,15 +50,42 @@ report() {
 
 echo "check-private-names: checking against $count pattern(s)"
 
-# File paths and contents. -I skips binary files.
+# matches: whether the text on stdin has a private name. grep reads all of it:
+# with -q it stops at the first match, the program before it fails for that,
+# and pipefail would turn the match into "no match".
+matches() { grep -E -i -a -f "$patterns" > /dev/null; }
+
+# lines_in <file>: the numbers of the lines that match. -I skips binary files.
+# The second grep takes the file as bytes, as the first one also skips a line
+# that isn't valid in the present character set. cut takes bytes too: on macOS it
+# stops at such a line.
+lines_in() {
+  local how status
+  for how in "${LC_ALL:-${LC_CTYPE:-${LANG:-C}}}" C; do
+    status=0
+    LC_ALL=$how grep -E -i -n -I -f "$patterns" -- "$1" 2> /dev/null || status=$?
+    [[ $status -lt 2 ]] || return 2
+  done | LC_ALL=C cut -d: -f1 | sort -nu | paste -sd, -
+}
+
+# File paths and contents.
+unread=0
 while IFS= read -r -d '' file; do
-  [[ -f "$file" ]] || continue
-  if printf '%s\n' "$file" | grep -E -i -q -f "$patterns"; then
+  [[ -f "$file" || -L "$file" ]] || continue
+  if printf '%s\n' "$file" | matches; then
     report "a file path matches (path not shown)"
     continue # printing its line numbers would print the path
   fi
-  # Only the line numbers leave grep; the matching text is never printed.
-  lines="$(grep -E -i -n -I -f "$patterns" -- "$file" | cut -d: -f1 | paste -sd, - || true)"
+  if [[ -L "$file" ]]; then # git keeps where it points, not what is there
+    if readlink -- "$file" | matches; then report "$file: where the link points"; fi
+    continue
+  fi
+  # Only the line numbers leave lines_in; the matching text is never printed.
+  if ! lines="$(lines_in "$file")"; then
+    echo "  $file: can't be read" >&2
+    unread=$((unread + 1))
+    continue
+  fi
   if [[ -n "$lines" ]]; then
     report "$file: line(s) $lines"
   fi
@@ -96,7 +124,7 @@ if [[ -f "$floor_file" ]]; then
 fi
 if git rev-parse -q --verify HEAD > /dev/null; then
   while IFS= read -r sha; do
-    if git log -1 --format=%B "$sha" | grep -E -i -q -f "$patterns"; then
+    if git log -1 --format=%B "$sha" | matches; then
       report "commit ${sha:0:12}: message"
     fi
   done < <(git rev-list "${range[@]}")
@@ -105,5 +133,9 @@ fi
 if [[ $found -gt 0 ]]; then
   echo "check-private-names: $found place(s) contain a private name. Remove them before pushing." >&2
   exit 1
+fi
+if [[ $unread -gt 0 ]]; then
+  echo "check-private-names: $unread file(s) couldn't be read, so they weren't checked." >&2
+  exit 2
 fi
 echo "check-private-names: no private names found"
