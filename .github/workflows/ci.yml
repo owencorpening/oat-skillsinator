@@ -27,6 +27,25 @@ jobs:
           name: skillsinator-vsix
           path: skillsinator.vsix
 
+  # The extension is in the stores for every system, and paths, links and
+  # commands differ on each.
+  test-elsewhere:
+    name: Test on ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest }
+          - { name: macOS, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm test
+
   private-names:
     name: Private names check
     runs-on: ubuntu-latest
