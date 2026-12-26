@@ -14,6 +14,8 @@
 - Windows: Claude Code's MCP servers for only this project are listed, and a skill is no longer listed twice when its folder is written in other letters (also macOS).
 - The review names a script or program without a file ending as code even when nothing marks it as one, as on Windows. In a zip made on Windows for claude.ai, scripts that start with `#!` can be run.
 - The tests now run on Windows and macOS too. The README says which agents' folders were checked there.
+- The Skills view keeps up with the disk where it didn't: the first skill in a folder that had no skills folder yet, a skill whose whole folder is deleted, and MCP settings in a new folder now show without **Refresh**.
+- Details: the keyboard focus stays on the button you're on when the audits arrive. Its tab has its icon in older VS Code versions too.
 
 ## 0.3.0
 

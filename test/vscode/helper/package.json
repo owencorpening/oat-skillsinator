@@ -1,0 +1,9 @@
+{
+  "name": "test-helper",
+  "publisher": "skillsinator-tests",
+  "description": "Runs beside Skillsinator in the test window only. See extension.js.",
+  "version": "0.0.1",
+  "engines": { "vscode": "^1.85.0" },
+  "activationEvents": ["*"],
+  "main": "./extension.js"
+}

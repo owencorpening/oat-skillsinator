@@ -591,7 +591,7 @@ test('groups follow the open folders: none, one, two, and two with the same name
       const nodes = groups.flatMap(g => skillsIn(p, g));
       assert.strictEqual(new Set(nodes.map(n => p.getTreeItem(n).id)).size, 2, 'ids differ between folders');
       assert.deepStrictEqual(p.getParent(p.getParent(nodes[1])), groups[1]);
-      for (const d of [web, empty, api2]) assert.ok(state.watched.some(w => w.startsWith(d + path.sep)), d + ' is watched');
+      for (const d of [web, empty, api2]) assert.ok(state.watched.some(w => w === d || w.startsWith(d + path.sep)), d + ' is watched');
     });
 
     await withFolders([workApp, homeApp], p => {

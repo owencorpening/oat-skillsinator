@@ -18,6 +18,7 @@ const { DetailsPanel } = require('./details');
 const { zipSkill, saveZip } = require('./claudezip');
 const { startSkillChecks } = require('./skillcheck');
 const mcp = require('./mcp');
+const { follow } = require('./follow');
 
 const FEW_INSTALLS = 1000;
 const REVEAL = 'Reveal Folder';
@@ -91,9 +92,13 @@ function activate(context) {
   // has answered (or if Node isn't installed), so the list shows Claude
   // Code's skills straight away and adds the rest when they arrive.
   const listing = { user: null, projects: new Map() }; // projects: by folder
+  let watchers = [];
+  let seenOnDisk = '';
   const tree = new SkillsTree(() => {
+    watchers.forEach(w => w.check());
     const folders = openFolders();
     let skills = inventory.listSkills({ projectRoots: folders.map(f => f.root) });
+    seenOnDisk = JSON.stringify(skills);
     if (listing.user) skills = inventory.mergeAgentListing(skills, listing.user, 'user');
     for (const { root } of folders) {
       if (listing.projects.has(root)) skills = inventory.mergeAgentListing(skills, listing.projects.get(root), 'project', root);
@@ -169,21 +174,32 @@ function activate(context) {
       loadAgentListing();
     }, 300);
   };
-  let watchers = [];
   const watch = () => {
     watchers.forEach(w => w.dispose());
     const dirs = [inventory.userSkillsDir(), ...openFolders().map(f => inventory.projectSkillsDir(f.root))];
-    watchers = dirs.map(dir => {
-      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(dir), '**/SKILL.md'));
-      w.onDidCreate(refreshSoon);
-      w.onDidChange(refreshSoon);
-      w.onDidDelete(refreshSoon);
-      return w;
-    });
+    watchers = dirs.map(dir => follow(dir, refreshSoon, isAboutSkills));
   };
+  // Of all changes in a skills folder, those that can change the list: a SKILL.md, or a folder that may hold one.
+  function isAboutSkills(uri, gone) {
+    const at = uri.fsPath;
+    if (path.basename(at) === 'SKILL.md') return true;
+    if (gone) return tree.skills.some(s => s.folder === at || s.folder.startsWith(at + path.sep));
+    try {
+      return fs.statSync(at).isDirectory();
+    } catch {
+      return false;
+    }
+  }
   watch();
   context.subscriptions.push(
-    { dispose: () => watchers.forEach(w => w.dispose()) },
+    { dispose: () => { clearTimeout(refreshTimer); watchers.forEach(w => w.dispose()); } },
+    // VS Code can miss a change in folders that were made in one go. Coming back
+    // to the window is when that would show, so the folders are read again then.
+    vscode.window.onDidChangeWindowState(({ focused }) => {
+      if (!focused) return;
+      const now = JSON.stringify(inventory.listSkills({ projectRoots: openFolders().map(f => f.root) }));
+      if (now !== seenOnDisk) refreshSoon();
+    }),
     vscode.workspace.onDidGrantWorkspaceTrust(() => {
       rerender();
       loadAgentListing();
@@ -238,13 +254,7 @@ function activate(context) {
     if (!started) return;
     mcpWatchers.forEach(w => w.dispose());
     const files = showsMcp() ? [...new Set(mcp.settingsFiles(mcpOptions()).map(f => f.file))] : [];
-    mcpWatchers = files.map(file => {
-      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), path.basename(file)));
-      w.onDidCreate(loadMcpSoon);
-      w.onDidChange(loadMcpSoon);
-      w.onDidDelete(loadMcpSoon);
-      return w;
-    });
+    mcpWatchers = files.map(file => follow(file, loadMcpSoon));
     loadMcp();
   }
   context.subscriptions.push(

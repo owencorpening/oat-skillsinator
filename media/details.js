@@ -16,6 +16,7 @@
 
   function button(label, action, kind, extra) {
     const b = el('button', { text: label, cls: kind === 'primary' ? 'primary' : kind === 'danger' ? 'secondary danger' : 'secondary' });
+    b.dataset.action = action + (extra && extra.scope ? ' ' + extra.scope : '');
     b.addEventListener('click', () => {
       vscode.postMessage(Object.assign({ type: action }, extra || {}));
     });
@@ -94,7 +95,21 @@
     return box;
   }
 
+  // Drawing again would drop keyboard focus from the button it is on. While it
+  // works there is no button; the focus goes back when there is one again.
+  let lastButton = '';
   function render(s) {
+    const at = document.activeElement;
+    if (at && at.dataset.action) lastButton = at.dataset.action;
+    else if (at && at !== document.body) lastButton = '';
+    draw(s);
+    const now = document.activeElement;
+    if (!lastButton || (now && now !== document.body)) return;
+    const again = app.querySelector('button[data-action="' + lastButton + '"]');
+    if (again) again.focus();
+  }
+
+  function draw(s) {
     const skill = JSON.stringify([s.name, s.source, s.installedFolder]);
     if (skill !== shownSkill && s.phase !== 'reviewing') {
       openLines = new Set();
@@ -147,7 +162,7 @@
       app.append(el('p', { cls: 'muted limits', text: s.summary.limits }));
 
       const files = el('details');
-      files.append(el('summary', { text: r.files.length + (r.truncated ? '+' : '') + ' files, ' + r.sizeText }));
+      files.append(el('summary', { text: r.files.length + (r.truncated ? '+' : '') + (r.files.length === 1 && !r.truncated ? ' file, ' : ' files, ') + r.sizeText }));
       files.append(list(r.files.map(f => f.path), 200));
       app.append(files);
       if (s.reviewNote) app.append(el('p', { cls: 'muted', text: s.reviewNote }));

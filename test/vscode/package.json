@@ -1,0 +1,9 @@
+{
+  "name": "skillsinator-vscode-tests",
+  "private": true,
+  "description": "What npm run test:vscode needs. Kept apart, so npm test and the package need no install.",
+  "devDependencies": {
+    "@vscode/test-electron": "4.0.0",
+    "playwright-core": "1.66.1"
+  }
+}

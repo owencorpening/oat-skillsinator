@@ -1,5 +1,6 @@
 // Minimal stand-in for the `vscode` module, so the extension can be tested
 // with plain Node.
+const fs = require('fs');
 const Module = require('module');
 const path = require('path');
 
@@ -20,7 +21,9 @@ const state = {
   documents: [], // open text documents
   dialogs: [],
   log: [], // the output channel
-  watchers: [], // { file, fire } for each file watcher
+  watchers: [], // { file, fire, hear } for each file watcher
+  // Tells the watchers of a change on disk as VS Code does: for a whole folder, of the folder only.
+  disk: (kind, at) => [...state.watchers].forEach(w => w.hear(kind, at)),
   on: {}, // workspace event listeners, by a short name
   picks: [] // queued replies for showQuickPick
 };
@@ -115,6 +118,8 @@ const vscode = {
       let onMsg;
       const p = {
         viewType, title, posted,
+        // VS Code 1.85, the oldest supported, shows nothing for a ThemeIcon here.
+        set iconPath(icon) { if (icon instanceof vscode.ThemeIcon) throw new Error('no ThemeIcon for a panel'); },
         webview: {
           cspSource: 'vscode-resource:',
           asWebviewUri: u => u.fsPath,
@@ -130,6 +135,7 @@ const vscode = {
       state.panels.push(p);
       return p;
     },
+    onDidChangeWindowState: on('windowState'),
     get activeTextEditor() { return state.editor; },
     showOpenDialog: opts => { state.dialogs.push(opts); return Promise.resolve(state.pickedFolder && [Uri.file(state.pickedFolder)]); },
     showInformationMessage: message('info'),
@@ -156,11 +162,18 @@ const vscode = {
     onDidGrantWorkspaceTrust: () => ({ dispose() {} }),
     createFileSystemWatcher(pattern) {
       state.watched.push(pattern.base.fsPath);
-      const fns = [];
-      const add = fn => { fns.push(fn); return { dispose() {} }; };
-      const watcher = { file: path.join(pattern.base.fsPath, pattern.pattern), fire: () => fns.forEach(f => f()) };
+      const fns = { create: [], change: [], delete: [] };
+      const add = kind => fn => { fns[kind].push(fn); return { dispose() {} }; };
+      const base = pattern.base.fsPath;
+      const name = pattern.pattern;
+      // As in VS Code, a watcher on a folder that wasn't there never says anything.
+      const there = fs.existsSync(base);
+      const file = path.join(base, name);
+      const covers = at => (name.startsWith('**') ? at.startsWith(base + path.sep) && (name === '**' || path.basename(at) === path.basename(name)) : at === file);
+      const hear = (kind, at) => { if (there && covers(at)) fns[kind].forEach(f => f(Uri.file(at))); };
+      const watcher = { file, hear, fire: () => hear('change', file) };
       state.watchers.push(watcher);
-      return { pattern, onDidCreate: add, onDidChange: add, onDidDelete: add, dispose() { state.watchers.splice(state.watchers.indexOf(watcher), 1); } };
+      return { pattern, onDidCreate: add('create'), onDidChange: add('change'), onDidDelete: add('delete'), dispose() { state.watchers.splice(state.watchers.indexOf(watcher), 1); } };
     },
     onDidChangeWorkspaceFolders: fn => { state.foldersChanged = fn; return { dispose() {} }; },
     getConfiguration: section => ({
