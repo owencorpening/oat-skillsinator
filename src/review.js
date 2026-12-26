@@ -48,6 +48,13 @@ function isBinary(buf) {
   return buf.subarray(0, 8000).includes(0);
 }
 
+// A script or a program without an ending (#!, or a Linux or Windows program).
+// Windows keeps no "can be run" mark, so there the first bytes have to say it.
+function startsLikeCode(buf) {
+  const start = buf.subarray(0, 4).toString('latin1');
+  return start.startsWith('#!') || start === '\x7fELF' || (start.startsWith('MZ') && isBinary(buf));
+}
+
 // Whether a file too big to scan is text, from its first bytes.
 function looksLikeText(file) {
   const fd = fs.openSync(file, 'r');
@@ -97,12 +104,14 @@ function reviewFolder(dir) {
     totalBytes += st.size;
     files.push({ path: rel, size: st.size });
     const executable = (st.mode & 0o111) !== 0;
-    if (CODE_EXTENSIONS.has(path.extname(rel).toLowerCase()) || executable) codeFiles.push(rel);
+    const isCode = CODE_EXTENSIONS.has(path.extname(rel).toLowerCase()) || executable;
+    if (isCode) codeFiles.push(rel);
     if (st.size > MAX_SCAN_BYTES) {
       if (must(() => looksLikeText(entry.full), rel)) unread.push(visible(rel));
       continue;
     }
     const buf = must(() => fs.readFileSync(entry.full), rel);
+    if (!isCode && startsLikeCode(buf)) codeFiles.push(rel);
     if (isBinary(buf)) continue;
     const text = buf.toString('utf8');
     if (HOOK_RE.test(text)) hooks.push(rel);

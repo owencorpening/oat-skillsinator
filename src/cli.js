@@ -3,6 +3,7 @@
 // npx on Windows, which needs one; the checks keep that safe).
 
 const fs = require('fs');
+const path = require('path');
 const { spawn } = require('child_process');
 const { REPO_RE, SKILL_RE } = require('./search');
 const { isAgent, DEFAULT_AGENTS } = require('./agents');
@@ -51,6 +52,8 @@ function cloneArgs(source, dest) {
   return [
     '-c', 'core.hooksPath=' + (process.platform === 'win32' ? 'NUL' : '/dev/null'),
     '-c', 'protocol.file.allow=never',
+    // Windows: without it a path over 260 characters fails the download.
+    ...(process.platform === 'win32' ? ['-c', 'core.longpaths=true'] : []),
     'clone', '--depth', '1', '--single-branch', '--no-tags', '--quiet',
     'https://github.com/' + source + '.git', dest
   ];
@@ -83,13 +86,33 @@ function redact(text) {
 // Ends a command and whatever it started: npx runs the skills CLI as a child
 // of its own, which would otherwise carry on and keep us waiting.
 function stop(child) {
-  if (process.platform === 'win32') return child.kill();
+  if (process.platform === 'win32') {
+    const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
+    spawn(taskkill, ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => child.kill());
+    return;
+  }
   try {
     process.kill(-child.pid, 'SIGTERM');
   } catch {
     child.kill();
   }
 }
+
+// Windows: npx is npx.cmd, which only a shell can start. The shell is given its
+// full path, found here: by name alone it would look in the current folder
+// first, and a project could bring an npx.cmd of its own. Null if there is none.
+function findNpx(dirs = process.env.PATH || '') {
+  for (const dir of dirs.split(path.delimiter)) {
+    const at = dir.replace(/^"(.*)"$/, '$1');
+    const file = path.join(at, 'npx.cmd');
+    if (path.isAbsolute(at) && fs.existsSync(file)) return file;
+  }
+  return null;
+}
+
+// What may be on the shell's command line. addArgs() and the others only let
+// these through already; this is the last check before the shell.
+const SHELL_SAFE = /^[A-Za-z0-9@:._/=-]+$/;
 
 // Run a command; resolves { code, output, stdout, timedOut, cancelled }.
 // onData gets the output line by line, already redacted; `output` and `stdout`
@@ -99,10 +122,19 @@ function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
     const win = process.platform === 'win32';
     // Node would call this ENOENT too, as if the command were missing.
     if (cwd && !fs.existsSync(cwd)) return reject(new Error("the folder isn't there: " + cwd));
-    const child = spawn(win && cmd === 'npx' ? 'npx.cmd' : cmd, args, {
+    const shell = win && cmd === 'npx';
+    if (shell) {
+      const file = findNpx();
+      if (!file) return reject(Object.assign(new Error('spawn npx ENOENT'), { code: 'ENOENT', syscall: 'spawn npx', path: 'npx' }));
+      const odd = args.find(a => !SHELL_SAFE.test(a));
+      if (odd !== undefined) return reject(new Error('Not safe to run: ' + odd));
+      cmd = '"' + file + '"';
+    }
+    const child = spawn(cmd, args, {
       cwd,
       detached: !win, // its own process group, for stop()
-      shell: win && cmd === 'npx',
+      shell,
+      windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
@@ -112,7 +144,9 @@ function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
         GIT_LFS_SKIP_SMUDGE: '1',
         // The skills CLI asks to send usage counts; don't.
         DISABLE_TELEMETRY: '1',
-        DO_NOT_TRACK: '1'
+        DO_NOT_TRACK: '1',
+        // Windows: npx starts Node by name; not one from the current folder.
+        ...(win ? { NoDefaultCurrentDirectoryInExePath: '1' } : {})
       }
     });
     let output = '';
@@ -154,4 +188,4 @@ function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
   });
 }
 
-module.exports = { SKILLS_CLI, addArgs, removeArgs, listArgs, cloneArgs, lastChangeArgs, display, redact, run };
+module.exports = { SKILLS_CLI, addArgs, removeArgs, listArgs, cloneArgs, lastChangeArgs, display, redact, findNpx, run };

@@ -18,6 +18,13 @@ const MAX_VARS = 30;
 
 const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
+// Whether two Windows paths are one folder. Claude Code writes C:/app, and
+// VS Code gives c:\app for it.
+function sameWindowsPath(a, b) {
+  const plain = p => p.replace(/\\/g, '/').replace(/\/$/, '').toLowerCase();
+  return /^[a-z]:[\\/]/i.test(a) && plain(a) === plain(b);
+}
+
 // The settings files that may be there. codeUserDir is the running editor's own
 // User folder, and editor its name. find() gets the servers out of the file.
 function settingsFiles({ home = os.homedir(), env = process.env, roots = [], codeUserDir, editor = 'VS Code' } = {}) {
@@ -30,7 +37,7 @@ function settingsFiles({ home = os.homedir(), env = process.env, roots = [], cod
       app: 'Claude Code', file: claude, scope: 'project', root, personal: true,
       find: d => {
         const projects = isMap(d.projects) ? d.projects : {};
-        const key = [root, root.replace(/\\/g, '/')].find(k => Object.hasOwn(projects, k));
+        const key = Object.hasOwn(projects, root) ? root : Object.keys(projects).find(k => sameWindowsPath(k, root));
         return key !== undefined && isMap(projects[key]) ? projects[key].mcpServers : undefined;
       }
     })),

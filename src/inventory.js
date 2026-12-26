@@ -163,9 +163,11 @@ function parseListing(text) {
   return out;
 }
 
+// The native one: on Windows and macOS it also gives the letters' true case, so
+// VS Code's c:\app and the CLI's C:\app are one folder.
 function real(p) {
   try {
-    return fs.realpathSync(p);
+    return fs.realpathSync.native(p);
   } catch {
     return p;
   }

@@ -64,7 +64,7 @@ function dosTime(d) {
 }
 
 // The zip, as a Buffer: `<top>/` then everything in `folder` under it.
-function zipSkill(folder, top) {
+function zipSkill(folder, top, { platform = process.platform } = {}) {
   if (!fs.existsSync(path.join(folder, 'SKILL.md'))) throw new Error('No SKILL.md in ' + folder);
   const entries = [{ rel: '', dir: true }, ...collect(folder)];
   const locals = [];
@@ -103,8 +103,10 @@ function zipSkill(folder, top) {
     central.writeUInt32LE(packed.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(name.length, 28);
-    // Unix permissions: keep a script's executable bit; folders 755.
-    const perms = e.dir ? 0o40755 : 0o100000 | (e.mode & 0o111 ? 0o755 : 0o644);
+    // Unix permissions: keep a script's executable bit; folders 755. Windows has
+    // no such bit, so there a script is known by its first line.
+    const runs = e.mode & 0o111 || (platform === 'win32' && data.subarray(0, 2).toString('latin1') === '#!');
+    const perms = e.dir ? 0o40755 : 0o100000 | (runs ? 0o755 : 0o644);
     central.writeUInt32LE(((perms << 16) | (e.dir ? 0x10 : 0)) >>> 0, 38);
     central.writeUInt32LE(offset, 42);
 

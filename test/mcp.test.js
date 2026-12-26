@@ -14,7 +14,7 @@ const root = path.join(base, 'app');
 const user = path.join(base, 'Code/User');
 fs.mkdirSync(home);
 fs.mkdirSync(root);
-process.env.HOME = home;
+require('./home')(home);
 delete process.env.CLAUDE_CONFIG_DIR;
 delete process.env.COPILOT_HOME;
 const put = (file, data) => {
@@ -81,7 +81,7 @@ test('missing, broken, huge and odd files give a note, and the others still load
   fs.truncateSync(FILES.cursor, mcp.MAX_BYTES + 1);
   const { servers, notes, missing } = list();
   assert.deepStrictEqual(servers.map(s => s.name), ['ok']);
-  assert.deepStrictEqual(notes.map(n => [path.relative(base, n.file), n.text]), [
+  assert.deepStrictEqual(notes.map(n => [path.relative(base, n.file).split(path.sep).join('/'), n.text]), [
     ['Code/User/mcp.json', "isn't valid JSON"],
     ['home/.copilot/mcp-config.json', "isn't in the expected form"],
     ['home/.cursor/mcp.json', 'is over 10 MB, so it was skipped'],

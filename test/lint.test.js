@@ -125,12 +125,12 @@ test('finding skills: nested ones count, links and .git are not followed', { ski
     fs.writeFileSync(path.join(dir, f), skill({ name: 'a' }));
   }
   fs.symlinkSync(dir, path.join(dir, 'a/loop'));
-  assert.deepStrictEqual(findSkillFiles(dir).map(f => path.relative(dir, f)), ['a/SKILL.md', 'group/b/SKILL.md']);
+  assert.deepStrictEqual(findSkillFiles(dir).map(f => path.relative(dir, f).split(path.sep).join('/')), ['a/SKILL.md', 'group/b/SKILL.md']);
   assert.deepStrictEqual(lintFile(path.join(dir, 'a/SKILL.md')), []);
 });
 
 test('the docs explain every rule, and mark it the same way', () => {
-  const docs = fs.readFileSync(path.join(__dirname, '../docs/skill-checks.md'), 'utf8');
+  const docs = fs.readFileSync(path.join(__dirname, '../docs/skill-checks.md'), 'utf8').replace(/\r\n/g, '\n');
   for (const [rule, kind] of Object.entries(RULES)) {
     const section = new RegExp(`^### ${rule}\\n\\n\\*\\*(\\w+)`, 'm').exec(docs);
     assert.ok(section, rule);

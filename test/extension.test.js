@@ -9,7 +9,7 @@ const { state } = require('./vscode-mock');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-home-'));
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-project-'));
 const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-storage-'));
-process.env.HOME = home;
+require('./home')(home);
 delete process.env.CLAUDE_CONFIG_DIR;
 test.after(() => [home, project, storage].forEach(d => fs.rmSync(d, { recursive: true, force: true })));
 
