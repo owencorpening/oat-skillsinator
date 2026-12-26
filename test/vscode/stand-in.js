@@ -6,7 +6,17 @@ const path = require('path');
 
 const [, , program, ...args] = process.argv;
 const dir = process.env.SKILLSINATOR_TEST;
-const line = JSON.stringify({ program, args, cwd: process.cwd() }) + '\n';
+const read = file => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
+const by = read(`/proc/${process.ppid}/cmdline`).replace(/\0/g, ' ').slice(0, 300);
+const line = JSON.stringify({ program, args, cwd: process.cwd(), by }) + '\n';
+
+// VS Code's Copilot part runs git too, in a process of its own, to look at the folder the extension is run from.
+// Skillsinator runs in the extension host, so that isn't its call. It hears that there is no repository.
+if (program === 'git' && String(process.ppid) !== read(path.join(dir, 'host'))) {
+  fs.appendFileSync(path.join(dir, 'others.log'), line);
+  console.error('fatal: not a git repository');
+  process.exit(128);
+}
 fs.appendFileSync(path.join(dir, 'calls.log'), line);
 
 const skillMd = name => `---\nname: ${name}\ndescription: The ${name} skill, made up for this test. Use when testing.\n---\n\nDo the thing.\n`;

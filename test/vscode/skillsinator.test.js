@@ -31,6 +31,7 @@ function inWindow(name, setup, tests) {
     after(async () => {
       const { logged } = win || {};
       const forbidden = logged ? logged('forbidden.log') : [];
+      for (const { args, by } of logged ? logged('others.log') : []) console.log(`Not Skillsinator's: git ${args.join(' ')}, by ${by}`);
       await win?.close();
       win = undefined;
       assert.deepEqual(forbidden, [], 'the real npx, the real git or the network was asked for');

@@ -40,6 +40,9 @@ globalThis.fetch = async url => {
   throw new Error('no network in this test');
 };
 
+// For stand-in.js: a call from this process may be Skillsinator's.
+fs.writeFileSync(path.join(dir, 'host'), String(process.pid));
+
 exports.activate = () => {
   const server = http.createServer((req, res) => {
     let body = '';
