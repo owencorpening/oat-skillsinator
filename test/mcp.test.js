@@ -173,8 +173,8 @@ test('the group: folded, safe, follows the files, off by setting, gone when empt
   assert.strictEqual(new Set(items().map(i => i.id)).size, items().length, 'ids are unique');
   const zed = items().find(i => i.label === 'zed');
   assert.strictEqual(zed.description, 'Claude Code  ·  All projects  ·  this computer');
-  const plain = zed.tooltip.value.replace(/\\/g, '');
-  for (const part of ['Runs on this computer: npx', 'For all projects', 'Used by Claude Code', 'Set in ~/.claude.json', 'Environment variables: API_KEY']) assert.ok(plain.includes(part), part);
+  const plain = zed.tooltip.value.replace(/\\([^A-Za-z0-9\s])/g, '$1');
+  for (const part of ['Runs on this computer: npx', 'For all projects', 'Used by Claude Code', `Set in ~${path.sep}.claude.json`, 'Environment variables: API_KEY']) assert.ok(plain.includes(part), part);
   assert.match(items().find(i => i.label === 'local').tooltip.value, /For this project, only for you/);
   assert.strictEqual(items().at(-1).label, ".vscode/mcp.json isn't valid JSON");
   noSecret('log', state.log);
