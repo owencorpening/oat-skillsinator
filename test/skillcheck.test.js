@@ -8,7 +8,7 @@ const { vscode, state } = require('./vscode-mock');
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-check-')));
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
-process.env.HOME = root; // no real skills are listed
+require('./home')(root); // no real skills are listed
 delete process.env.CLAUDE_CONFIG_DIR;
 const skill = (name, description, body = '') => `---\nname: ${name}\ndescription: ${description}\n---\n${body}`;
 const GOOD = 'Makes charts. Use when the user asks for a chart.';

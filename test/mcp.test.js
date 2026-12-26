@@ -14,7 +14,7 @@ const root = path.join(base, 'app');
 const user = path.join(base, 'Code/User');
 fs.mkdirSync(home);
 fs.mkdirSync(root);
-process.env.HOME = home;
+require('./home')(home);
 delete process.env.CLAUDE_CONFIG_DIR;
 delete process.env.COPILOT_HOME;
 const put = (file, data) => {
@@ -81,7 +81,7 @@ test('missing, broken, huge and odd files give a note, and the others still load
   fs.truncateSync(FILES.cursor, mcp.MAX_BYTES + 1);
   const { servers, notes, missing } = list();
   assert.deepStrictEqual(servers.map(s => s.name), ['ok']);
-  assert.deepStrictEqual(notes.map(n => [path.relative(base, n.file), n.text]), [
+  assert.deepStrictEqual(notes.map(n => [path.relative(base, n.file).split(path.sep).join('/'), n.text]), [
     ['Code/User/mcp.json', "isn't valid JSON"],
     ['home/.copilot/mcp-config.json', "isn't in the expected form"],
     ['home/.cursor/mcp.json', 'is over 10 MB, so it was skipped'],
@@ -173,8 +173,8 @@ test('the group: folded, safe, follows the files, off by setting, gone when empt
   assert.strictEqual(new Set(items().map(i => i.id)).size, items().length, 'ids are unique');
   const zed = items().find(i => i.label === 'zed');
   assert.strictEqual(zed.description, 'Claude Code  ·  All projects  ·  this computer');
-  const plain = zed.tooltip.value.replace(/\\/g, '');
-  for (const part of ['Runs on this computer: npx', 'For all projects', 'Used by Claude Code', 'Set in ~/.claude.json', 'Environment variables: API_KEY']) assert.ok(plain.includes(part), part);
+  const plain = zed.tooltip.value.replace(/\\([^A-Za-z0-9\s])/g, '$1');
+  for (const part of ['Runs on this computer: npx', 'For all projects', 'Used by Claude Code', `Set in ~${path.sep}.claude.json`, 'Environment variables: API_KEY']) assert.ok(plain.includes(part), part);
   assert.match(items().find(i => i.label === 'local').tooltip.value, /For this project, only for you/);
   assert.strictEqual(items().at(-1).label, ".vscode/mcp.json isn't valid JSON");
   noSecret('log', state.log);

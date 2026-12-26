@@ -29,7 +29,7 @@ function measure(some) {
 test('measured: how often the right skill comes first, and how often it suggests one when nothing fits', () => {
   assert.deepStrictEqual(measure(tasks.filter(t => !t.heldOut)), { fit: 28, first: 26, firstThree: 28, none: 12, suggestedForNone: 1 });
   assert.deepStrictEqual(measure(tasks.filter(t => t.heldOut)), { fit: 28, first: 27, firstThree: 27, none: 12, suggestedForNone: 2 });
-  const doc = fs.readFileSync(path.join(__dirname, '../docs/suggestions.md'), 'utf8');
+  const doc = fs.readFileSync(path.join(__dirname, '../docs/suggestions.md'), 'utf8').replace(/\r\n/g, '\n');
   const all = measure(tasks);
   for (const text of [`${all.first} of ${all.fit}`, `${all.firstThree} of ${all.fit}`, `${all.suggestedForNone} of ${all.none}`]) assert.ok(doc.includes(text), text);
 });
@@ -77,7 +77,7 @@ test('odd and very long text is only slow to nobody', () => {
 
 const { state } = require('./vscode-mock');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-suggest-'));
-process.env.HOME = home;
+require('./home')(home);
 delete process.env.CLAUDE_CONFIG_DIR;
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 for (const { name, description } of [...skills, { name: 'sneaky', description: '"Zebra $(error) care\u202e <b>now</b>"' }]) {

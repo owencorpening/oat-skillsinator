@@ -23,6 +23,16 @@ const FEW_INSTALLS = 1000;
 const REVEAL = 'Reveal Folder';
 const CLAUDE_AI = 'https://claude.ai';
 
+// Windows won't delete a file that is open, by Git or a virus scanner. What
+// stays is deleted the next time Skillsinator starts.
+function removeDownload(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
+  } catch {
+    // Next time.
+  }
+}
+
 function activate(context) {
   const output = vscode.window.createOutputChannel('Skillsinator');
   const reviewsRoot = path.join(context.globalStorageUri.fsPath, 'reviews');
@@ -38,7 +48,7 @@ function activate(context) {
     if (started) return;
     started = true;
     // Downloads left by an earlier session (VS Code closed mid-review).
-    fs.rmSync(reviewsRoot, { recursive: true, force: true });
+    removeDownload(reviewsRoot);
     loadAgentListing();
     watchMcp();
   }
@@ -254,7 +264,7 @@ function activate(context) {
 
   function cleanup(target) {
     if (target && target.downloadDir) {
-      fs.rmSync(target.downloadDir, { recursive: true, force: true });
+      removeDownload(target.downloadDir);
       target.downloadDir = undefined;
     }
   }
@@ -409,7 +419,7 @@ function activate(context) {
     // deletes the folder, but Git may have written more since.
     if (!panel.isShowing(target)) {
       cleanup(target);
-      fs.rmSync(dir, { recursive: true, force: true });
+      removeDownload(dir);
     }
     panel.update(target, stateFor(target));
   }

@@ -9,7 +9,7 @@ const { state } = require('./vscode-mock');
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-home-'));
 const project = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-project-'));
 const storage = fs.mkdtempSync(path.join(os.tmpdir(), 'skillsinator-storage-'));
-process.env.HOME = home;
+require('./home')(home);
 delete process.env.CLAUDE_CONFIG_DIR;
 test.after(() => [home, project, storage].forEach(d => fs.rmSync(d, { recursive: true, force: true })));
 
@@ -622,7 +622,9 @@ test('every action on a skill in the second folder uses that folder', async () =
       const loose = nodes.find(n => n.skill.name === 'loose');
 
       await state.commands['skillsinator.openSkill'](tool);
-      assert.ok(JSON.stringify([state.opened, state.executed]).includes(path.join(second, '.claude/skills/tool/SKILL.md')));
+      // As JSON writes it: with \\ for each \ in a Windows path.
+      const opened = JSON.stringify(path.join(second, '.claude/skills/tool/SKILL.md')).slice(1, -1);
+      assert.ok(JSON.stringify([state.opened, state.executed]).includes(opened));
 
       // Removing through the CLI runs in the second folder and says so.
       const runs = calls.length;

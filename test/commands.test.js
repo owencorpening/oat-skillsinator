@@ -14,7 +14,7 @@ const [home, project, storage, elsewhere] = ['home', 'project', 'storage', 'else
   fs.mkdirSync(dir);
   return dir;
 });
-process.env.HOME = home;
+require('./home')(home);
 delete process.env.CLAUDE_CONFIG_DIR;
 test.after(() => fs.rmSync(base, { recursive: true, force: true }));
 globalThis.fetch = async () => ({ ok: false, status: 404, json: async () => null });
