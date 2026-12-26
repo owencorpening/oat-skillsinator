@@ -99,6 +99,19 @@ In a folder you haven't trusted, you can still see your MCP servers, and browse,
 - Node.js (installing, removing and listing other agents' skills run the [skills](https://www.npmjs.com/package/skills) CLI through `npx`; without it, the Skills view lists Claude Code's skills only).
 - Git (for reviewing a skill before install).
 
+## Windows and macOS
+
+The tests run on Windows, macOS and Linux for every change. Skillsinator reads Claude Code's folders itself; for every other agent, the skills CLI decides where a skill goes. Compared with each agent's own documentation (skills for all projects):
+
+| Agent | macOS | Windows |
+|---|---|---|
+| Claude Code | `~/.claude/skills` | `%USERPROFILE%\.claude\skills` |
+| Roo Code | `~/.roo/skills` | `%USERPROFILE%\.roo\skills` |
+| GitHub Copilot, Cursor, Codex, Gemini CLI | in your home folder, as documented | not checked: the docs don't give a Windows folder |
+| Cline, Windsurf, OpenCode and all others | not checked | not checked |
+
+The links, and the settings files behind the MCP servers list: [docs/agent-folders.md](https://github.com/owencorpening/oat-skillsinator/blob/main/docs/agent-folders.md).
+
 ## Privacy
 
 Searching sends your search words to skills.sh. Suggesting skills for a task sends nothing, unless you then choose to search. Reviewing a search result downloads the skill's repository from GitHub, and asks skills.sh for its security audits of that skill (sending the public repo and skill name). Opening Details for an installed skill sends nothing, unless you choose **Ask skills.sh** there. Installing, and listing other agents' skills, run the skills CLI on your computer, with its usage reporting turned off. Package for claude.ai only writes a zip to your Downloads folder; you upload it yourself. The MCP servers group reads settings files on your computer and sends nothing. Nothing else leaves your computer.

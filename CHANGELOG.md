@@ -10,6 +10,10 @@
 - Cancel now stops the install. Before, it went on in the background and the window waited for it.
 - The review stops, and says so, when it can't read a file or folder. Before, a folder it couldn't read was left out without a word. It also no longer follows a link that leads out of the downloaded repository.
 - Error messages say what happened and what to do next, and passwords and keys are taken out of them and of the Skillsinator output.
+- Windows: installing no longer runs an `npx.cmd` that the open project brings, only the one on your PATH. Cancel also ends what npx started, a missing Node.js is named as the reason, and a skill with long file paths can be downloaded.
+- Windows: Claude Code's MCP servers for only this project are listed, and a skill is no longer listed twice when its folder is written in other letters (also macOS).
+- The review names a script or program without a file ending as code even when nothing marks it as one, as on Windows. In a zip made on Windows for claude.ai, scripts that start with `#!` can be run.
+- The tests now run on Windows and macOS too. The README says which agents' folders were checked there.
 
 ## 0.3.0
 
