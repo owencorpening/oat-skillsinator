@@ -110,12 +110,13 @@ test('a cloned repository may have any folder name', () => {
 });
 
 test('very long lines are quick', () => {
-  const start = Date.now();
+  const start = process.cpuUsage(); // not the clock: it runs on while the computer is busy with something else
   for (const piece of ['`', '[', '](', '[a](', '<!--', '](<', '[a]: ', '- ', '[a](b.md) ', '](a(', ': ', '<b ']) {
     lint(skill({ body: piece.repeat(40000) }));
     lint(skill({ description: piece.repeat(20000) }));
   }
-  assert.ok(Date.now() - start < 6000, `${Date.now() - start} ms`);
+  const { user, system } = process.cpuUsage(start);
+  assert.ok(user + system < 6000e3, (user + system) / 1e3 + ' ms');
 });
 
 test('finding skills: nested ones count, links and .git are not followed', { skip: process.platform === 'win32' }, () => {

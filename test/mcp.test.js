@@ -65,9 +65,10 @@ test('comments and extra commas are read, and text inside quotes is kept', () =>
   assert.deepStrictEqual(mcp.parseSettings('\ufeff// a\n{"a": "x // y, }", /* b */ "u": "https://e.example", "q": "\\"", "l": [1, 2, ], }'),
     { a: 'x // y, }', u: 'https://e.example', q: '"', l: [1, 2] });
   assert.throws(() => mcp.parseSettings('{"a": '));
-  const start = Date.now();
+  const start = process.cpuUsage(); // not the clock: it runs on while the computer is busy with something else
   for (const piece of ['/*', '"', '\\"', ',', ', ', '//', '{']) assert.throws(() => mcp.parseSettings('{' + piece.repeat(500000)));
-  assert.ok(Date.now() - start < 5000);
+  const { user, system } = process.cpuUsage(start);
+  assert.ok(user + system < 5000e3, (user + system) / 1e3 + ' ms');
 });
 
 test('missing, broken, huge and odd files give a note, and the others still load', () => {

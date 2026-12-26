@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { suggest, lookalikes, stem, purpose } = require('../src/suggest');
+const { suggest, lookalikes, stem, purpose, MAX_READ } = require('../src/suggest');
 const { skills, tasks } = require('./fixtures/suggest-tasks');
 
 // How well it does. docs/suggestions.md has these numbers: when one changes, change it there too.
@@ -64,13 +64,42 @@ test('two skills with nearly the same description are a pair; one skill in two p
   assert.deepStrictEqual(lookalikes([{ name: 'a', description: '' }, { name: 'b', description: '' }]), []);
 });
 
-test('odd and very long text is only slow to nobody', () => {
+test('odd text is only text', () => {
   const odd = [{ name: '__proto__', description: 'constructor hasOwnProperty' }, { name: 'n', description: undefined }, { name: 'long', description: 'deploy '.repeat(50000) }];
-  const start = Date.now();
   assert.deepStrictEqual(suggest('deploy the constructor', odd).map(s => s.skill.name).sort(), ['__proto__', 'long']);
-  suggest('a'.repeat(1e6), odd);
-  lookalikes(odd);
-  assert.ok(Date.now() - start < 2000);
+});
+
+// Counted, not timed: a clock also measures how busy the computer is.
+test('text twice as long is not twice the work', t => {
+  let read = 0;
+  const normalize = String.prototype.normalize;
+  t.mock.method(String.prototype, 'normalize', function (...args) {
+    read += this.length;
+    return normalize.apply(this, args);
+  });
+  const work = (length, task) => {
+    read = 0;
+    const text = 'deploy '.repeat(length / 7);
+    const long = ['a', 'b'].map(name => ({ name: name + text, description: text }));
+    suggest(task.repeat(length), long);
+    lookalikes(long);
+    return read;
+  };
+  const once = work(350000, 'a');
+  assert.ok(once > 0);
+  assert.strictEqual(work(700000, 'a'), once);
+
+  // What is past the limit isn't read. Every description in the specification's limit is read whole.
+  const at = n => suggest('deploy', [{ name: 'x', description: 'x '.repeat(n / 2) + 'deploy' }]).length;
+  assert.deepStrictEqual([at(1024), at(MAX_READ - 6), at(MAX_READ)], [1, 1, 0]);
+});
+
+// With a line end left inside, each "instead of" was searched to the end again: 40,000 characters took 0.16 s, and
+// twice the text four times that.
+test('every kind of line end ends a part', () => {
+  for (const end of ['\n', '\r', '\r\n', '\u2028', '\u2029']) {
+    assert.strictEqual(purpose(`Makes charts instead of tables${end}Reads files`), 'Makes charts  Reads files', JSON.stringify(end));
+  }
 });
 
 // ---- The command ----

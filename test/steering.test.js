@@ -78,11 +78,12 @@ test('matched text is capped and invisible characters are written out', () => {
 });
 
 test('very long and hostile lines are quick', () => {
-  const start = Date.now();
+  const start = process.cpuUsage(); // not the clock: it runs on while the computer is busy with something else
   for (const t of ['a', 'never mention ', 'send a b ', 'curl x ', 'run without ', 'cat a ', '`without asking `', '<!--', '<!-- you must -->\n', 'ignore all\n']) {
     scanText(t.repeat(Math.ceil(300000 / t.length)));
   }
-  assert.ok(Date.now() - start < 10000, 'took ' + (Date.now() - start) + ' ms');
+  const { user, system } = process.cpuUsage(start);
+  assert.ok(user + system < 10000e3, (user + system) / 1e3 + ' ms');
 });
 
 test('review lists steering lines by file, merges reasons, skips binaries and names files too big to check', () => {
