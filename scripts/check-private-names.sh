@@ -57,14 +57,15 @@ matches() { grep -E -i -a -f "$patterns" > /dev/null; }
 
 # lines_in <file>: the numbers of the lines that match. -I skips binary files.
 # The second grep takes the file as bytes, as the first one also skips a line
-# that isn't valid in the present character set.
+# that isn't valid in the present character set. cut takes bytes too: on macOS it
+# stops at such a line.
 lines_in() {
   local how status
   for how in "${LC_ALL:-${LC_CTYPE:-${LANG:-C}}}" C; do
     status=0
     LC_ALL=$how grep -E -i -n -I -f "$patterns" -- "$1" 2> /dev/null || status=$?
     [[ $status -lt 2 ]] || return 2
-  done | cut -d: -f1 | sort -nu | paste -sd, -
+  done | LC_ALL=C cut -d: -f1 | sort -nu | paste -sd, -
 }
 
 # File paths and contents.
