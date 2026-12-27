@@ -27,8 +27,8 @@ function measure(some) {
 }
 
 test('measured: how often the right skill comes first, and how often it suggests one when nothing fits', () => {
-  assert.deepStrictEqual(measure(tasks.filter(t => !t.heldOut)), { fit: 28, first: 26, firstThree: 28, none: 12, suggestedForNone: 1 });
-  assert.deepStrictEqual(measure(tasks.filter(t => t.heldOut)), { fit: 28, first: 27, firstThree: 27, none: 12, suggestedForNone: 2 });
+  assert.deepStrictEqual(measure(tasks.filter(t => !t.heldOut)), { fit: 36, first: 30, firstThree: 33, none: 20, suggestedForNone: 0 });
+  assert.deepStrictEqual(measure(tasks.filter(t => t.heldOut)), { fit: 36, first: 34, firstThree: 34, none: 20, suggestedForNone: 7 });
   const doc = fs.readFileSync(path.join(__dirname, '../docs/suggestions.md'), 'utf8').replace(/\r\n/g, '\n');
   const all = measure(tasks);
   for (const text of [`${all.first} of ${all.fit}`, `${all.firstThree} of ${all.fit}`, `${all.suggestedForNone} of ${all.none}`]) assert.ok(doc.includes(text), text);
@@ -36,16 +36,16 @@ test('measured: how often the right skill comes first, and how often it suggests
 
 test('forms of a word are the same word, and other words are not', () => {
   for (const forms of ['deploy deploys deploying deployed deployment', 'summary summaries summarise summarize', 'query queries', 'migrate migration migrating',
-    'crop cropping cropped', 'cache caching', 'test tests testing tester', 'rotate rotation', 'analysis analyze', 'document documentation', 'organise organization', 'pdf pdfs']) {
+    'crop cropping cropped', 'cache caching', 'test tests testing tester', 'rotate rotation', 'analysis analyze', 'document documentation', 'organise organization', 'pdf pdfs', 'presentation presentations', 'container containers']) {
     assert.strictEqual(new Set(forms.split(' ').map(stem)).size, 1, forms);
   }
-  for (const pair of ['story store', 'string sting', 'class clash', 'port part']) assert.strictEqual(new Set(pair.split(' ').map(stem)).size, 2, pair);
+  for (const pair of ['story store', 'string sting', 'class clash', 'port part', 'presentation present', 'statement stats', 'summer sum', 'container contain']) assert.strictEqual(new Set(pair.split(' ').map(stem)).size, 2, pair);
 });
 
 test('the matched words are shown as the skill has them, and common words alone never match', () => {
   const [best] = suggest('Deploying a SITE to my domain!', skills);
   assert.deepStrictEqual([best.skill.name, best.words], ['cloud-deploy', ['deploys', 'site', 'domain']]);
-  for (const task of ['', '  ', '?!', 'use this when the user asks', 'write a new one', '123']) assert.deepStrictEqual(suggest(task, skills), [], task);
+  for (const task of ['', '  ', '?!', 'use this when the user asks', 'write a new one', 'pick a name', 'move it back to the top', '123']) assert.deepStrictEqual(suggest(task, skills), [], task);
   assert.deepStrictEqual(suggest('anything', []), []);
   assert.strictEqual(suggest('café menu', [{ name: 'x', description: 'Plans a cafe.' }]).length, 1);
 });

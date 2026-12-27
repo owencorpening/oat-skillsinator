@@ -14,13 +14,20 @@ s t re ve ll d m don doesn didn isn aren won ve`.split(/\s+/));
 const ENDS = ['ization', 'isation', 'izing', 'ising', 'ation', 'ating', 'ability', 'ibility', 'ized', 'ised', 'izer', 'iser', 'ated', 'ator',
   'ment', 'able', 'ible', 'ize', 'ise', 'ate', 'ing', 'ion', 'ive', 'er', 'or', 'ed', 'ly'];
 
+// Words that look like a form of another word and mean something else: a presentation isn't a present, nor summer a sum.
+const WHOLE = new Set(`presentation statement station apartment department container computer server summer winter corner letter number
+paper water dinner river order evening morning ceiling`.split(/\s+/));
+
 // Words that go with nearly any task, such as "write" and "new". They help to put the skills that fit in order, but a
 // skill doesn't fit because of these alone.
 const WEAK = new Set(`add app application apps best better big build change changes check clean clear code common complete configure
 create current different easy edit example file files find first fix follow full generate great help improve include keep kind last
 learn long look make manage many new next nice number part plan prepare problem project projects provide quick read ready run save set
 setup show simple small start step support thing time tool tools turn type update version week work works working write writes writing
-year day text words open old right left play custom guide helper maker expert assistant master practice`.split(/\s+/).map(stem));
+year day text words open old right left play custom guide helper maker expert assistant master practice
+back front top bottom side end line piece place case cause result name sort group level list item order amount hour minute month today
+tomorrow yesterday people person choose pick move hold bring leave stay stop begin finish happen seem call cut fill real whole extra
+main general special`.split(/\s+/).map(stem));
 
 const fold = text => String(text || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
@@ -33,6 +40,7 @@ function stem(word) {
   if (/^analy[sz]/.test(w)) return 'analys';
   if (w.startsWith('document')) return 'document';
   w = w.replace(/ies$/, 'y').replace(/(ss|sh|ch|x|z)es$/, '$1').replace(/([^su])s$/, '$1');
+  if (WHOLE.has(w)) return w;
   // Longest first, so "migration" loses "ation" as "migrate" loses "ate".
   for (const end of ENDS) {
     // What is left must still look like a word: three letters or more, with a vowel.
