@@ -168,6 +168,32 @@ test('agents: the list, the setting and the wording agree', () => {
   assert.strictEqual(agents.agentNames(['claude-code', 'cursor', 'codex']), 'Claude Code, Cursor and Codex');
 });
 
+test("agents' folders for all projects: only the ones that are certain, on each system", () => {
+  const { AGENTS, skillsFolder } = require('../src/agents');
+  const at = (id, platform, env = {}) => skillsFolder(id, { home: platform === 'win32' ? 'C:\\Users\\me' : '/home/me', env, platform });
+  const known = platform => Object.fromEntries(AGENTS.map(a => [a.id, at(a.id, platform)]).filter(([, folder]) => folder));
+  assert.deepStrictEqual(known('darwin'), {
+    'claude-code': '/home/me/.claude/skills', 'github-copilot': '/home/me/.copilot/skills', cursor: '/home/me/.cursor/skills',
+    codex: '/home/me/.agents/skills', 'gemini-cli': '/home/me/.gemini/skills', cline: '/home/me/.agents/skills',
+    roo: '/home/me/.roo/skills', opencode: '/home/me/.config/opencode/skills'
+  });
+  // Cursor's docs don't say where its folder is on Windows.
+  assert.deepStrictEqual(known('win32'), {
+    'claude-code': 'C:\\Users\\me\\.claude\\skills', 'github-copilot': 'C:\\Users\\me\\.copilot\\skills',
+    codex: 'C:\\Users\\me\\.agents\\skills', 'gemini-cli': 'C:\\Users\\me\\.gemini\\skills', cline: 'C:\\Users\\me\\.agents\\skills',
+    roo: 'C:\\Users\\me\\.roo\\skills', opencode: 'C:\\Users\\me\\.config\\opencode\\skills'
+  });
+  assert.strictEqual(at('claude-code', 'linux', { CLAUDE_CONFIG_DIR: '/c' }), '/c/skills');
+  assert.strictEqual(at('opencode', 'linux', { XDG_CONFIG_HOME: '/x' }), '/x/opencode/skills');
+  // The agent looks elsewhere, and the skills CLI doesn't know.
+  for (const [id, name] of [['github-copilot', 'COPILOT_HOME'], ['gemini-cli', 'GEMINI_CLI_HOME'], ['opencode', 'OPENCODE_CONFIG_DIR']]) {
+    assert.strictEqual(at(id, 'linux', { [name]: '/other' }), '');
+  }
+  // Two sources disagree about Windsurf.
+  assert.strictEqual(at('windsurf', 'linux'), '');
+  assert.strictEqual(at('constructor', 'linux'), '');
+});
+
 test('audits: flagged by the CLI rule, text cleaned, 404 and errors reported', async () => {
   const { fetchAudit, parseAudits, flaggedText } = require('../src/audit');
   const reply = (status, body) => async url => {

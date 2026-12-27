@@ -18,7 +18,7 @@ Browse, review and install agent skills from VS Code, without typing commands: f
 - **See which of your skills fit a task.** Click the light bulb (or run **Skills: Suggest Skills for a Task…**) and type what you're about to do. It lists the installed skills that fit, best first, with the words that matched. Choose one for its Details, or copy its name for the chat. It only suggests: nothing is turned on, installed or run, and nothing is sent. If nothing fits, you can search skills.sh with the same words. It also points out skills with nearly the same description, which an agent can mix up. [How it matches, and how often it's right](https://github.com/owencorpening/oat-skillsinator/blob/main/docs/suggestions.md).
 - **Review before you install.** Pick a result to open its Details. Skillsinator downloads the skill and sums it up in one list of facts ([more](#the-summary)): scripts, download commands, hooks, broken links, security audits, licence, and lines that may try to steer the agent against you. Open any line to see the reason. Nothing in the download runs, and it's deleted when you close Details.
 - **Install with one confirmation.** Choose all projects, or only the folder you have open (the button names it, for example **Install for my-app only**). With several folders open in one window, skills install for all projects; to install into one, open just that folder. A confirmation shows the exact command before anything runs.
-- **Install for other agents too.** Skills install for Claude Code unless you choose otherwise. In the install confirmation, **Change Agents…** lists every agent the skills CLI supports (GitHub Copilot, Cursor, Codex, Gemini CLI, Windsurf and more); tick one or more. Your choice is kept in the `skillsinator.installFor` setting.
+- **Install for other agents too.** Skills install for Claude Code unless you choose otherwise. In the install confirmation, **Change Agents…** lists every agent the skills CLI supports (GitHub Copilot, Cursor, Codex, Gemini CLI, Windsurf and more); tick one or more. For all projects, it shows the folder an agent reads where that is known for certain. Your choice is kept in the `skillsinator.installFor` setting.
 - **Check a skill you're writing.** Open a `SKILL.md` and mistakes are underlined as you type and listed in the Problems panel, each with how to fix it ([what it checks](#check-a-skill-youre-writing)).
 - **See your MCP servers.** A folded **MCP servers** group lists the servers set up for Claude Code, VS Code and Cursor: which app and file each comes from, and whether it runs on your computer or at a web address ([more](#mcp-servers)).
 - **Remove** from the right-click menu, again with a confirmation.
@@ -101,14 +101,19 @@ In a folder you haven't trusted, you can still see your MCP servers, and browse,
 
 ## Windows and macOS
 
-The tests run on Windows, macOS and Linux for every change. On Linux, some also run in a real VS Code, the oldest supported version and the current one: `npm run test:vscode`, with nothing from your own VS Code or skills (the oldest needs `xvfb`). Skillsinator reads Claude Code's folders itself; for every other agent, the skills CLI decides where a skill goes. Compared with each agent's own documentation (skills for all projects):
+The tests run on Windows, macOS and Linux for every change. On Linux, some also run in a real VS Code, the oldest supported version and the current one: `npm run test:vscode`, with nothing from your own VS Code or skills (the oldest needs `xvfb`). Skillsinator reads Claude Code's folders itself; for every other agent, the skills CLI decides where a skill goes. Compared with each agent's own documentation or source code (skills for all projects):
 
 | Agent | macOS | Windows |
 |---|---|---|
 | Claude Code | `~/.claude/skills` | `%USERPROFILE%\.claude\skills` |
 | Roo Code | `~/.roo/skills` | `%USERPROFILE%\.roo\skills` |
-| GitHub Copilot, Cursor, Codex, Gemini CLI | in your home folder, as documented | not checked: the docs don't give a Windows folder |
-| Cline, Windsurf, OpenCode and all others | not checked | not checked |
+| GitHub Copilot | `~/.copilot/skills` | `%USERPROFILE%\.copilot\skills` |
+| Gemini CLI | `~/.gemini/skills` | `%USERPROFILE%\.gemini\skills` |
+| Codex, Cline | `~/.agents/skills` | `%USERPROFILE%\.agents\skills` |
+| OpenCode | `~/.config/opencode/skills` | `%USERPROFILE%\.config\opencode\skills` |
+| Cursor | `~/.cursor/skills` | not checked: its docs don't name a Windows folder |
+| Windsurf (now Devin Desktop) | sources disagree: the skills CLI uses `~/.codeium/windsurf/skills`, which its docs don't list | the same |
+| All others | not checked | not checked |
 
 The links, and the settings files behind the MCP servers list: [docs/agent-folders.md](https://github.com/owencorpening/oat-skillsinator/blob/main/docs/agent-folders.md).
 

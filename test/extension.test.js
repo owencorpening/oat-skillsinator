@@ -301,6 +301,7 @@ test('Change Agents… picks the agents, keeps the choice, and the CLI exit code
   const qp = state.lastQuickPick;
   assert.strictEqual(qp.opts.canPickMany, true);
   assert.strictEqual(qp.items[0].id, 'claude-code');
+  assert.ok(qp.items.every(i => !i.detail), 'no folder for a project: it is inside the project');
   assert.strictEqual(qp.items[0].picked, true);
   assert.ok(qp.items.some(i => i.kind === -1), 'common agents are split from the rest');
   const again = state.messages.pop();
@@ -336,6 +337,15 @@ test('Change Agents… picks the agents, keeps the choice, and the CLI exit code
   panel.receive({ type: 'install', scope: 'project' });
   await wait(20);
   assert.match(state.messages.pop().opts.detail, /For: GitHub Copilot\..*--agent github-copilot -y$/s);
+
+  // For all projects, an agent's folder is shown where it is certain.
+  state.answers.push('Change Agents…');
+  panel.receive({ type: 'install', scope: 'user' });
+  await wait(20);
+  const details = Object.fromEntries(state.lastQuickPick.items.map(i => [i.id, i.detail]));
+  assert.strictEqual(details['claude-code'], 'Reads ' + ['~', '.claude', 'skills'].join(path.sep));
+  assert.strictEqual(details.cline, 'Reads ' + ['~', '.agents', 'skills'].join(path.sep));
+  assert.strictEqual(details.windsurf, undefined);
   state.settings['skillsinator.installFor'] = ['claude-code'];
 });
 

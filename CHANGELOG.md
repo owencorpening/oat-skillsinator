@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Change Agents…** shows the folder an agent reads when you install for all projects: Claude Code, GitHub Copilot, Cursor, Codex, Gemini CLI, Cline, Roo Code and OpenCode. Where a folder isn't certain, none is shown.
+- The README's table of agents' folders is filled in for Cline and OpenCode, and for Windows. Windsurf's documentation doesn't list the folder the skills CLI installs to, so a skill installed for Windsurf for all projects may not be found there.
 - **Skills: Suggest Skills for a Task…**, also the light bulb in the Skills view: type what you're about to do, and see which installed skills fit, best first, with the words that matched. Choose one for its Details, or copy its name for the chat. It only suggests, and it works on your computer without sending anything. Skills with nearly the same description are pointed out.
 - Details has one summary of a skill: what was checked, what was found and what isn't known. Open a line to see the reason. New in it: whether `SKILL.md` is well formed, links to files that won't be there once installed, when the repository last changed, and the licence. Install counts are shown as popularity. There is no score, and a skill with nothing to look at isn't called safe.
 - Opening Details for an installed skill no longer asks skills.sh for its audits. Open the audits line and choose **Ask skills.sh** to see them.
