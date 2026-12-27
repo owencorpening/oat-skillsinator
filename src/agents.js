@@ -1,3 +1,5 @@
+const path = require('path');
+
 // The coding agents the pinned skills CLI can install for (its --agent
 // values), copied from that version. Common ones first, then A to Z.
 // Update this list when SKILLS_CLI in cli.js changes.
@@ -91,6 +93,33 @@ const AGENTS = [...COMMON, ...OTHERS].map(([id, name]) => ({ id, name }));
 const NAMES = new Map(AGENTS.map(a => [a.id, a.name]));
 const DEFAULT_AGENTS = ['claude-code'];
 
+// Where an agent reads the skills for all projects, only for agents whose own
+// docs or source name the folder the pinned skills CLI installs to. The sources
+// are in docs/agent-folders.md; keep the two together. MOVED_BY: a variable that
+// moves the agent's folder without the CLI knowing. NOT_WINDOWS: the agent's
+// docs don't say where the folder is there.
+const SKILL_FOLDERS = {
+  'claude-code': ['.claude', 'skills'],
+  'github-copilot': ['.copilot', 'skills'],
+  cursor: ['.cursor', 'skills'],
+  codex: ['.agents', 'skills'],
+  'gemini-cli': ['.gemini', 'skills'],
+  cline: ['.agents', 'skills'],
+  roo: ['.roo', 'skills'],
+  opencode: ['.config', 'opencode', 'skills']
+};
+const MOVED_BY = { 'github-copilot': 'COPILOT_HOME', 'gemini-cli': 'GEMINI_CLI_HOME', opencode: 'OPENCODE_CONFIG_DIR' };
+const NOT_WINDOWS = new Set(['cursor']);
+
+// That folder, or '' when it isn't known for certain.
+function skillsFolder(id, { home, env = process.env, platform = process.platform }) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  if (!Object.hasOwn(SKILL_FOLDERS, id) || env[MOVED_BY[id]] || (platform === 'win32' && NOT_WINDOWS.has(id))) return '';
+  if (id === 'claude-code' && env.CLAUDE_CONFIG_DIR) return p.join(env.CLAUDE_CONFIG_DIR, 'skills');
+  if (id === 'opencode' && env.XDG_CONFIG_HOME) return p.join(env.XDG_CONFIG_HOME, 'opencode', 'skills');
+  return p.join(home, ...SKILL_FOLDERS[id]);
+}
+
 function isAgent(id) {
   return NAMES.has(id);
 }
@@ -109,4 +138,4 @@ function agentNames(ids, asList = false) {
   return n.length < 2 ? n.join("") : n.slice(0, -1).join(", ") + " and " + n[n.length - 1];
 }
 
-module.exports = { AGENTS, COMMON_COUNT: COMMON.length, DEFAULT_AGENTS, isAgent, cleanAgents, agentNames };
+module.exports = { AGENTS, COMMON_COUNT: COMMON.length, DEFAULT_AGENTS, isAgent, cleanAgents, agentNames, skillsFolder };

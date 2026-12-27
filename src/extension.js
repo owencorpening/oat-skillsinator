@@ -9,7 +9,7 @@ const inventory = require('./inventory');
 const { reviewFolder, findSkillFolder, formatBytes } = require('./review');
 const { search, formatInstalls, skillsShUrl, REPO_RE } = require('./search');
 const cli = require('./cli');
-const { AGENTS, COMMON_COUNT, cleanAgents, agentNames } = require('./agents');
+const { AGENTS, COMMON_COUNT, cleanAgents, agentNames, skillsFolder } = require('./agents');
 const { fetchAudit, flaggedText } = require('./audit');
 const { summarize, readFacts, day } = require('./summary');
 const { suggest, lookalikes } = require('./suggest');
@@ -477,14 +477,19 @@ function activate(context) {
   const savedAgents = () => cleanAgents(vscode.workspace.getConfiguration('skillsinator').get('installFor'));
 
   // Multi-select list of agents, the current choice ticked. Resolves the new
-  // choice, or undefined if the user cancels or unticks everything.
-  async function chooseAgents(current) {
-    const item = a => ({
-      label: a.name,
-      description: a.id === 'universal' ? 'the shared .agents/skills folder' : a.id,
-      id: a.id,
-      picked: current.includes(a.id)
-    });
+  // choice, or undefined if the user cancels or unticks everything. For all
+  // projects, each agent's folder is shown where it is known for certain.
+  async function chooseAgents(current, scope) {
+    const item = a => {
+      const folder = scope === 'user' ? skillsFolder(a.id, { home: os.homedir() }) : '';
+      return {
+        label: a.name,
+        description: a.id === 'universal' ? 'the shared .agents/skills folder' : a.id,
+        ...(folder ? { detail: 'Reads ' + mcp.tilde(folder) } : {}),
+        id: a.id,
+        picked: current.includes(a.id)
+      };
+    };
     const items = [
       ...AGENTS.slice(0, COMMON_COUNT).map(item),
       { label: 'More agents', kind: vscode.QuickPickItemKind.Separator },
@@ -535,7 +540,7 @@ function activate(context) {
       );
       if (pick === 'Install') break;
       if (pick !== 'Change Agents…') return;
-      const chosen = await chooseAgents(agents);
+      const chosen = await chooseAgents(agents, scope);
       if (chosen) {
         agents = chosen;
         try {
