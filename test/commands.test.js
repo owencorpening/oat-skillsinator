@@ -515,3 +515,187 @@ test('a folder that is gone is not reported as a missing tool', async () => {
   await assert.rejects(node('', { cwd: path.join(base, 'gone') }), e => e.code !== 'ENOENT' && /gone/.test(e.message));
   await assert.rejects(realRun('no-such-tool-here', []), e => e.code === 'ENOENT');
 });
+
+// ---- npx going wrong, for real: a stand-in npx on the PATH ---------------------
+
+const bin = path.join(base, 'bin');
+const script = path.join(bin, 'fake.js');
+write(path.join(bin, 'npx'), `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`);
+fs.chmodSync(path.join(bin, 'npx'), 0o755);
+write(path.join(bin, 'npx.cmd'), `@"${process.execPath}" "${script}" %*\r\n`);
+
+// Runs `code` as npx. It finds the skill's folder in `skill`.
+const asNpx = (code, more = {}) => async (args, opts) => {
+  write(script, `const fs = require('fs'); const skill = ${JSON.stringify(path.join(userSkills, 'tool'))};\n${code}`);
+  const before = process.env.PATH;
+  process.env.PATH = bin + path.delimiter + before;
+  try {
+    return await realRun('npx', args, { ...opts, ...more });
+  } finally {
+    process.env.PATH = before;
+  }
+};
+const makeSkill = `fs.mkdirSync(skill, { recursive: true }); fs.writeFileSync(skill + '/SKILL.md', ${JSON.stringify(skillMd('tool'))});`;
+const onDisk = () => fs.existsSync(path.join(userSkills, 'tool/SKILL.md'));
+async function installWith(answer) {
+  npx = answer;
+  state.messages.length = state.log.length = 0;
+  state.answers.push('Install');
+  await api.install(api.panel.target, 'user');
+  assert.strictEqual(!!find('tool'), onDisk(), 'the view shows what is on disk');
+  assert.strictEqual(posted().phase, 'ready');
+  return state.messages.at(-1);
+}
+
+test('npx works: installed, and the view has it', async () => {
+  await api.showRemote(RESULT);
+  await installWith(asNpx(makeSkill + "console.log('Done')"));
+  said('info', /^Installed tool for all projects\./);
+  assert.ok(state.log.includes('Done\n') || state.log.includes('Done\r\n'));
+});
+
+test('no npx on the PATH is Node missing', async () => {
+  await api.showRemote(RESULT);
+  const before = process.env.PATH;
+  await installWith(async (args, opts) => {
+    process.env.PATH = path.join(base, 'nothing-here');
+    try {
+      return await realRun('npx', args, opts);
+    } finally {
+      process.env.PATH = before;
+    }
+  });
+  said('error', /needs Node\.js/);
+});
+
+test('npx goes wrong: the message says what happened and what to do, and never that it installed', async () => {
+  const cases = {
+    'offline': ["console.error('npm error code ENOTFOUND\\nnpm error network request to https://registry.npmjs.org/skills failed'); process.exitCode = 1;",
+      /^tool didn't install: it couldn't connect\. Check your internet connection\. Choose Show output.*try again/],
+    'fails without a word': ['process.exitCode = 7;', /^tool didn't install: .*exit code 7\. It printed nothing\. Choose Show output for the command.*try again/],
+    'says nothing and does nothing': ['', /^tool didn't install: .*isn't in the list\. It printed nothing\./],
+    'prints another shape than expected': ["console.log(JSON.stringify([{ ok: true }, null, 'Installed tool']))", /^tool didn't install: .*isn't in the list\. Choose Show output/],
+    'fails with the skill half written': [makeSkill + "console.log('disk full'); process.exitCode = 1;",
+      /^tool didn't install: .*exit code 1\. Part of it may be there\. Choose Show output/]
+  };
+  for (const [name, [code, says]] of Object.entries(cases)) {
+    fs.rmSync(userSkills, { recursive: true, force: true });
+    await refresh();
+    await api.showRemote(RESULT);
+    await installWith(asNpx(code));
+    said('error', says);
+    assert.ok(!state.messages.some(m => /^Installed|says it installed/.test(m.text)), name);
+  }
+});
+
+test('a command that hangs after writing the skill is stopped, and that is not an install', async () => {
+  await api.showRemote(RESULT);
+  await installWith(asNpx(makeSkill + 'setTimeout(() => {}, 60000);', { timeoutMs: 1500 }));
+  said('error', /^tool didn't install: it took too long and was stopped\. Part of it may be there\./);
+});
+
+test('an install the user cancels while it runs is called cancelled, whatever is there', async () => {
+  await api.showRemote(RESULT);
+  let cancel;
+  const token = { onCancellationRequested: fn => { cancel = fn; return { dispose() {} }; } };
+  await installWith(asNpx(makeSkill + "console.log('up'); setTimeout(() => {}, 60000);", { token, onData: () => cancel() }));
+  said('info', /^Installing tool was cancelled\. Part of it may be there/);
+  assert.ok(!state.messages.some(m => /^Installed/.test(m.text)));
+});
+
+test('the copy that was there is unchanged: exit code 0 is not an install', async () => {
+  write(path.join(userSkills, 'tool/SKILL.md'), skillMd('tool', 'Mine.'));
+  await refresh();
+  await api.showRemote(RESULT);
+  await installWith(asNpx("console.log('Nothing to do')"));
+  said('error', /^tool didn't install: .*the copy that was there is unchanged/);
+  await installWith(asNpx(makeSkill));
+  said('info', /^Installed tool/);
+});
+
+test('a removal that goes wrong leaves the view as the disk is', async () => {
+  const start = async () => {
+    write(path.join(userSkills, 'tool/SKILL.md'), skillMd('tool'));
+    lock({ tool: { source: 'someone/skills' } });
+    await refresh();
+    state.answers.push('Remove');
+  };
+  await start();
+  npx = asNpx("console.error('getaddrinfo EAI_AGAIN registry.npmjs.org'); process.exitCode = 1;");
+  await api.remove(find('tool'));
+  said('error', /^tool is still installed: it couldn't connect\. Check your internet connection\./);
+  assert.ok(find('tool'));
+  // Gone from the disk, though the run then ended badly.
+  await start();
+  npx = async () => { fs.rmSync(path.join(userSkills, 'tool'), { recursive: true }); throw new Error('read EIO'); };
+  await api.remove(find('tool'));
+  said('error', /^Couldn't remove tool: read EIO\./);
+  assert.ok(!find('tool'));
+});
+
+test('what a command says is never a link or a code in a message', async () => {
+  await api.showRemote(RESULT);
+  await installWith(async () => { throw new Error('see [Fix it](command:workbench.action.terminal.new)\n\x1b[31mnow'); });
+  said('error', /see \[Fix it\] \(command:/);
+  assert.doesNotMatch(state.messages.at(-1).text, /\]\(|[\x00-\x1f]/);
+  git = async () => done({ code: 1, output: 'fatal: [a](https://example.com)' });
+  await api.showRemote(RESULT);
+  assert.doesNotMatch(posted().error, /\]\(/);
+  // Terminal links and titles, whole or cut off, don't reach the log.
+  let log = '';
+  await node(`process.stdout.write('\\x1b]8;;https://evil.example\\x07click\\x1b]8;;\\x07 \\x1b]0;title\\x1b\\\\ \\x07ok\\n')`, { onData: t => { log += t; } });
+  assert.strictEqual(log, 'click  ok\n');
+});
+
+test('output without end is cut in the log, holds no half key, and does not slow the run', async () => {
+  let log = '';
+  const started = Date.now();
+  const res = await node(`
+    process.stdout.write('one ' + 'x'.repeat(1980) + ' ${TOKEN} ' + 'y'.repeat(5e6) + '\\n');
+    for (let i = 0; i < 40; i++) process.stdout.write('line of text\\n'.repeat(20000));
+    process.exitCode = 3;
+  `, { onData: t => { log += t; } });
+  assert.strictEqual(res.code, 3);
+  assert.ok(res.output.length <= 21e6);
+  assert.ok(log.length < 1.1e6, String(log.length));
+  assert.match(log, /^one x+ … \(a line of \d+ characters\)\n/);
+  assert.match(log, /\(the rest is left out\)\n$/);
+  assert.ok(!log.includes('ghp_'));
+  assert.ok(Date.now() - started < 15000);
+});
+
+test('a command that ignores the stop signal, or leaves something behind, is not waited for', { skip: process.platform === 'win32' }, async () => {
+  const started = Date.now();
+  const stubborn = "process.on('SIGTERM', () => {}); console.log('up'); setTimeout(() => {}, 30000);";
+  const away = "const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 6000)'], { stdio: 'inherit', detached: true }); c.unref(); setTimeout(() => {}, 30000);";
+  const all = await Promise.all([stubborn, away].map(code => node(code, { timeoutMs: 800, graceMs: 300 })));
+  assert.ok(all.every(r => r.timedOut && r.code !== 0));
+  assert.ok(Date.now() - started < 5000);
+  // The group can't be ended: then at least the command itself.
+  const { kill } = process;
+  process.kill = () => { throw new Error('EPERM'); };
+  try {
+    assert.strictEqual((await node('setTimeout(() => {}, 30000)', { timeoutMs: 300 })).timedOut, true);
+  } finally {
+    process.kill = kill;
+  }
+});
+
+test('Windows: npx.cmd comes from the PATH only, and nothing odd reaches the shell', async () => {
+  const win = path.join(base, 'win');
+  write(path.join(win, 'npx.cmd'), '');
+  assert.strictEqual(cli.findNpx([path.join(base, 'nothing-here'), '"' + win + '"'].join(path.delimiter)), path.join(win, 'npx.cmd'));
+  assert.strictEqual(cli.findNpx(['', '.', 'relative'].join(path.delimiter)), null);
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const before = process.env.PATH;
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  try {
+    process.env.PATH = path.join(base, 'nothing-here');
+    await assert.rejects(realRun('npx', ['-y']), e => e.code === 'ENOENT' && /npx/.test(e.message));
+    process.env.PATH = win;
+    for (const bad of ['a&calc', '%PATH%', 'a b', '"', '']) await assert.rejects(realRun('npx', ['-y', bad]), /Not safe to run/);
+  } finally {
+    process.env.PATH = before;
+    Object.defineProperty(process, 'platform', platform);
+  }
+});

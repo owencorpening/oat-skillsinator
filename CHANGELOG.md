@@ -11,6 +11,7 @@
 - Removing a copy of a skill kept in a subfolder no longer removes the installed skill of the same name. For a skill that is a link, the confirmation says that only the link goes.
 - Cancel now stops the install. Before, it went on in the background and the window waited for it.
 - The review stops, and says so, when it can't read a file or folder. Before, a folder it couldn't read was left out without a word. It also no longer follows a link that leads out of the downloaded repository.
+- When npx goes wrong: an install that was stopped or failed halfway, or that left the copy you had unchanged, is no longer reported as installed. Having no connection is named as the reason. A command that ignores being stopped is ended after 3 seconds, and very long output is cut in the log. For agents other than Claude Code, the message says that it is the skills CLI that reports the install.
 - Error messages say what happened and what to do next, and passwords and keys are taken out of them and of the Skillsinator output.
 - Windows: installing no longer runs an `npx.cmd` that the open project brings, only the one on your PATH. Cancel also ends what npx started, a missing Node.js is named as the reason, and a skill with long file paths can be downloaded.
 - Windows: Claude Code's MCP servers for only this project are listed, and a skill is no longer listed twice when its folder is written in other letters (also macOS).

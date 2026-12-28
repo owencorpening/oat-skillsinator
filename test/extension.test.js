@@ -319,7 +319,7 @@ test('Change Agents… picks the agents, keeps the choice, and the CLI exit code
   assert.deepStrictEqual(flags(npx.args), ['cursor', 'codex']);
   assert.strictEqual(npx.cwd, project);
   const done = state.messages.pop();
-  assert.match(done.text, /Installed grilling for skillsinator-project-\w+ only\. Start a new session in Cursor and Codex/);
+  assert.match(done.text, /^The skills CLI says it installed grilling for skillsinator-project-\w+ only\. Start a new session in Cursor and Codex/);
   assert.deepStrictEqual(done.buttons, []);
 
   // A failed run is reported as a failure.

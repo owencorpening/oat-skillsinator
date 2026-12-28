@@ -83,18 +83,28 @@ function redact(text) {
     .replace(KEY_RE, '$1…');
 }
 
+// A command's own words, for a message: one short line without passwords, that
+// VS Code can't take for a link (it reads [text](address) in a message as one).
+function forMessage(text) {
+  return redact(text).replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ').replace(/\](?=\()/g, '] ').trim().slice(0, 300);
+}
+
+// Whether what a command said means it couldn't connect. npm and git name it
+// in different ways.
+const isOffline = text => /\b(ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|ECONNREFUSED|ECONNRESET|ETIMEDOUT)\b|could not resolve host|failed to connect|connection (timed out|refused|reset)/i.test(String(text || ''));
+
 // Ends a command and whatever it started: npx runs the skills CLI as a child
 // of its own, which would otherwise carry on and keep us waiting.
-function stop(child) {
+function stop(child, signal = 'SIGTERM') {
   if (process.platform === 'win32') {
     const taskkill = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'taskkill.exe');
     spawn(taskkill, ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => child.kill());
     return;
   }
   try {
-    process.kill(-child.pid, 'SIGTERM');
+    process.kill(-child.pid, signal);
   } catch {
-    child.kill();
+    child.kill(signal);
   }
 }
 
@@ -114,10 +124,16 @@ function findNpx(dirs = process.env.PATH || '') {
 // these through already; this is the last check before the shell.
 const SHELL_SAFE = /^[A-Za-z0-9@:._/=-]+$/;
 
+// What is kept of a command's output, and what of it goes to the log: a command
+// gone wrong can print without end.
+const KEEP = 20e6;
+const LOG_LINE = 2000;
+const LOG = 1e6;
+
 // Run a command; resolves { code, output, stdout, timedOut, cancelled }.
 // onData gets the output line by line, already redacted; `output` and `stdout`
 // are not, so redact what is shown of them.
-function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
+function run(cmd, args, { cwd, onData, token, timeoutMs = 300000, graceMs = 3000 } = {}) {
   return new Promise((resolve, reject) => {
     const win = process.platform === 'win32';
     // Node would call this ENOENT too, as if the command were missing.
@@ -151,36 +167,68 @@ function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
     });
     let output = '';
     let stdout = '';
+    let logged = 0;
     let timedOut = false;
     let cancelled = false;
+    const log = line => {
+      if (!line || logged > LOG) return;
+      let shown;
+      if (line.length > LOG_LINE) {
+        // Cut at a space, so that no half of a key is left to show.
+        const head = redact(line.slice(0, LOG_LINE).replace(/\S*$/, ''));
+        shown = head + '… (a line of ' + line.length + ' characters)\n';
+      } else shown = redact(line);
+      logged += shown.length;
+      onData(logged > LOG ? '… (the rest is left out)\n' : shown);
+    };
     // Whole lines only, so a color code or a key that comes in two pieces is
     // still seen as one. flush() takes what is left at the end.
     const take = (stream, isOut) => {
-      let rest = '';
+      let rest = [];
+      let size = 0;
       const pass = text => {
-        const plain = text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '');
-        output += plain;
-        if (isOut) stdout += plain;
-        if (plain && onData) onData(redact(plain));
+        // Colors, titles and links that a terminal would act on, then any other control character.
+        const plain = text.replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/[^\P{Cc}\t\r\n]/gu, '');
+        if (output.length < KEEP) output += plain;
+        if (isOut && stdout.length < KEEP) stdout += plain;
+        if (onData) for (const line of plain.split(/(?<=\n)/)) log(line);
       };
       stream.setEncoding('utf8');
       stream.on('data', chunk => {
-        const lines = (rest + chunk).split(/(?<=\n)/);
-        rest = lines.at(-1).endsWith('\n') ? '' : lines.pop();
-        pass(lines.join(''));
+        const end = chunk.lastIndexOf('\n') + 1;
+        if (end) {
+          pass(rest.join('') + chunk.slice(0, end));
+          rest = [];
+          size = 0;
+        }
+        if (size < KEEP) rest.push(chunk.slice(end));
+        size += chunk.length - end;
       });
-      return () => pass(rest);
+      return () => pass(rest.join(''));
     };
     const flush = [take(child.stdout, true), take(child.stderr, false)];
-    const timer = setTimeout(() => { timedOut = true; stop(child); }, timeoutMs);
-    const sub = token && token.onCancellationRequested(() => { cancelled = true; stop(child); });
+    // One that doesn't listen is ended the hard way, and one that got away from
+    // its group is not waited for.
+    let hard;
+    const end = () => {
+      stop(child);
+      hard = hard || setTimeout(() => {
+        stop(child, 'SIGKILL');
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, graceMs);
+    };
+    const timer = setTimeout(() => { timedOut = true; end(); }, timeoutMs);
+    const sub = token && token.onCancellationRequested(() => { cancelled = true; end(); });
     child.on('error', err => {
       clearTimeout(timer);
+      clearTimeout(hard);
       if (sub) sub.dispose();
       reject(err);
     });
     child.on('close', code => {
       clearTimeout(timer);
+      clearTimeout(hard);
       if (sub) sub.dispose();
       flush.forEach(f => f());
       resolve({ code, output, stdout, timedOut, cancelled });
@@ -188,4 +236,4 @@ function run(cmd, args, { cwd, onData, token, timeoutMs = 300000 } = {}) {
   });
 }
 
-module.exports = { SKILLS_CLI, addArgs, removeArgs, listArgs, cloneArgs, lastChangeArgs, display, redact, findNpx, run };
+module.exports = { SKILLS_CLI, addArgs, removeArgs, listArgs, cloneArgs, lastChangeArgs, display, redact, forMessage, isOffline, findNpx, run };

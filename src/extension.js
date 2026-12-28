@@ -449,15 +449,28 @@ function activate(context) {
     const said = String(res.output || '');
     if (res.timedOut) return 'It took too long and was stopped. Check your internet connection, then try again.';
     if (/could not read Username|Authentication failed|Repository not found/i.test(said)) return 'The repository is private, or no longer there.';
-    if (/could not resolve host|failed to connect|connection (timed out|refused|reset)/i.test(said)) return 'Check your internet connection, then try again.';
-    const last = cli.redact(said.trim().split(/\r?\n/).pop()).slice(0, 300);
+    if (cli.isOffline(said)) return 'Check your internet connection, then try again.';
+    const last = cli.forMessage(said.trim().split(/\r?\n/).pop());
     return (last ? 'Git said: ' + last.replace(/\.$/, '') + '. ' : '') + 'Try again, or see Skills: Show Output.';
   }
 
   // How a run of the skills CLI ended, when it didn't work.
-  const howItEnded = res => (res.error ? cli.redact(res.error.message)
+  const howItEnded = res => (res.error ? cli.forMessage(res.error.message).replace(/\.$/, '')
     : res.timedOut ? 'it took too long and was stopped'
-      : 'the skills CLI stopped with ' + (res.code === null || res.code === undefined ? 'no exit code' : 'exit code ' + res.code));
+      : cli.isOffline(res.output) ? "it couldn't connect. Check your internet connection"
+        : 'the skills CLI stopped with ' + (res.code === null || res.code === undefined ? 'no exit code' : 'exit code ' + res.code));
+  const whatNow = res => (res.error || String(res.output || '').trim()
+    ? '. Choose Show output to see what it said, then try again.'
+    : '. It printed nothing. Choose Show output for the command, to run it in a terminal, or try again.');
+  // Changes when a skill's folder is written again.
+  const stamp = folder => {
+    try {
+      const s = fs.statSync(path.join(folder, 'SKILL.md'));
+      return [s.ino, s.ctimeMs, s.size].join();
+    } catch {
+      return '';
+    }
+  };
   const noTool = e => !!e && e.code === 'ENOENT';
 
   function warningsText(r) {
@@ -552,6 +565,9 @@ function activate(context) {
       }
     }
     if (!reviewed()) return;
+    // Only a copy in the folder the CLI installs to is one it would replace.
+    const old = there && path.dirname(there.folder) === (scope === 'user' ? inventory.userSkillsDir() : inventory.projectSkillsDir(cwd)) ? there.folder : '';
+    const before = old && stamp(old);
 
     target.phase = 'working';
     target.working = 'Installing ' + target.name + '…';
@@ -565,6 +581,7 @@ function activate(context) {
       );
     } catch (e) {
       res = { code: -1, error: e };
+      output.appendLine(cli.redact(e.message));
     }
     target.phase = 'ready';
     tree.refresh();
@@ -573,8 +590,13 @@ function activate(context) {
     // the CLI's listing comes back, so for them its exit code is the check.
     const forClaude = agents.includes('claude-code');
     const present = tree.skills.some(s => s.name === target.name && s.scope === scope && !s.otherAgents);
-    // A copy that was there before says nothing about a run that failed.
-    const ok = !res.cancelled && (forClaude ? present && (res.code === 0 || !there) : res.code === 0);
+    // A copy that was there before says nothing about a run that failed, nor one
+    // the run didn't touch. A run that was stopped may have left half a skill.
+    const same = !!before && stamp(old) === before;
+    const finished = !res.cancelled && !res.timedOut && !res.error && typeof res.code === 'number';
+    const ok = finished && (forClaude
+      ? present && !same && (res.code === 0 || (!there && agents.length > 1))
+      : res.code === 0);
     panel.update(target, stateFor(target));
     if (res.cancelled) {
       vscode.window.showInformationMessage('Installing ' + target.name + ' was cancelled. Part of it may be there: check the list before you try again.');
@@ -584,7 +606,8 @@ function activate(context) {
         : 'Start a new session in ' + agentNames(agents) + ' to use it.';
       const problem = res.code !== 0 && agents.length > 1 ? ' The skills CLI reported a problem for another agent; see the output.' : '';
       const open = await vscode.window.showInformationMessage(
-        'Installed ' + target.name + ' for ' + where + '. ' + next + problem,
+        // Other agents' folders aren't read here, so for them it is the CLI's word.
+        (forClaude ? 'Installed ' + target.name + ' for ' + where : 'The skills CLI says it installed ' + target.name + ' for ' + where) + '. ' + next + problem,
         ...(forClaude ? ['Show in list'] : [])
       );
       if (open) {
@@ -595,9 +618,12 @@ function activate(context) {
     } else if (noTool(res.error)) {
       needNode();
     } else {
-      const why = res.code === 0 ? "the command finished, but the skill isn't in the list" : howItEnded(res);
+      const why = res.code !== 0 ? howItEnded(res)
+        : same ? 'the command finished, but the copy that was there is unchanged'
+          : "the command finished, but the skill isn't in the list";
+      const half = forClaude && present && !same ? '. Part of it may be there' : '';
       const more = await vscode.window.showErrorMessage(
-        target.name + " didn't install: " + why + '. Choose Show output to see what it said, then try again.', 'Show output');
+        target.name + " didn't install: " + why + half + whatNow(res), 'Show output');
       if (more) output.show(true);
     }
   }
@@ -681,8 +707,10 @@ function activate(context) {
         await vscode.workspace.fs.delete(vscode.Uri.file(skill.folder), { recursive: true, useTrash: true });
       }
     } catch (e) {
+      tree.refresh();
+      rerender();
       if (args && noTool(e)) return needNode();
-      vscode.window.showErrorMessage("Couldn't remove " + skill.name + ': ' + cli.redact(e.message).replace(/\.$/, '') +
+      vscode.window.showErrorMessage("Couldn't remove " + skill.name + ': ' + cli.forMessage(e.message).replace(/\.$/, '') +
         '. Right-click it and choose ' + REVEAL + ' to look at its folder.');
       return;
     }
@@ -692,7 +720,7 @@ function activate(context) {
     if (fs.existsSync(skill.folder)) {
       const more = await vscode.window.showErrorMessage(
         skill.name + ' is still installed: ' + (res.code === 0 ? 'the command finished, but its folder is still there' : howItEnded(res)) +
-        '. Choose Show output to see what it said, then try again.', 'Show output');
+        whatNow(res), 'Show output');
       if (more) output.show(true);
     } else {
       vscode.window.showInformationMessage('Removed ' + skill.name + ' from ' + where + '.');
