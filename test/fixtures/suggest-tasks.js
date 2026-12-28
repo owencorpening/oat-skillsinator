@@ -1,6 +1,7 @@
 // Made-up skills and tasks for measuring suggestions (test/suggest.test.js). They were written, and committed, before
 // the matching was. Tasks are in the words someone might type, not the skill's words. Every second task is "held out":
 // not looked at while tuning. Don't change a task to make a number better; add new ones instead.
+// The second round (the skills and tasks marked so) was written, and committed, before the matching was changed for it.
 
 const skills = Object.entries({
   'cloud-deploy': 'Deploys web apps and workers to the edge platform. Use when the user wants to deploy, publish or roll back a site, or set up a custom domain.',
@@ -28,7 +29,14 @@ const skills = Object.entries({
   'python-packaging': 'Sets up Python projects: virtual environments, pyproject.toml, dependencies and publishing to PyPI.',
   'secrets-scan': 'Searches a repository and its history for leaked passwords, tokens and API keys, and explains how to rotate them.',
   'image-resizer': 'Resizes, crops, compresses and converts pictures between PNG, JPEG and WebP.',
-  'audio-transcribe': 'Transcribes recordings and podcasts to text with timestamps and speaker names.'
+  'audio-transcribe': 'Transcribes recordings and podcasts to text with timestamps and speaker names.',
+  // Second round.
+  'terraform-plans': 'Writes and reviews Terraform modules for cloud infrastructure. Use when creating servers, networks or storage as code.',
+  'regex-builder': 'Builds and explains regular expressions, and tests them against sample text.',
+  'invoice-maker': 'Creates invoices and quotes as printable documents, with tax, totals and payment terms.',
+  'research-brief': 'Researches a question on the web and writes a short report with sources.',
+  'video-captions': 'Adds captions and subtitles to videos, and cuts clips for social media.',
+  'interview-prep': 'Prepares job interview questions and gives feedback on answers.'
 }).map(([name, description]) => ({ name, description }));
 
 // [what the user types, the skills that would be right: any one of them counts. None = nothing fits.]
@@ -114,6 +122,42 @@ const tasks = [
   ['help me with this'],
   ['I want to use it for my project'],
   ['what should I do next']
-].map(([task, ...right], i) => ({ task, right, heldOut: i % 2 === 1 }));
+].map(([task, ...right], i) => ({ task, right, heldOut: i % 2 === 1, round: 1 }));
 
-module.exports = { skills, tasks };
+const secondRound = [
+  ['spin up a server with terraform', 'terraform-plans'],
+  ['describe our network as infrastructure code', 'terraform-plans'],
+  ['a regex that matches phone numbers', 'regex-builder'],
+  ['what does this regular expression do', 'regex-builder'],
+  ['bill a client for twelve hours of work', 'invoice-maker'],
+  ['make an invoice with 21% tax', 'invoice-maker'],
+  ['compare three note-taking apps and give me sources', 'research-brief'],
+  ['look up what the studies say about standing desks', 'research-brief'],
+  ['put subtitles on my holiday video', 'video-captions'],
+  ['cut a 30 second clip for Instagram', 'video-captions'],
+  ['practise for my job interview on Thursday', 'interview-prep'],
+  ['what will they ask me in a system design interview', 'interview-prep'],
+  ['rename the columns in this Excel file', 'spreadsheet-helper'],
+  ['our site went down after the last deploy', 'cloud-deploy', 'bug-hunter'],
+  ['get rid of the passive voice in this report', 'plain-words'],
+  ['the tests pass here but fail in CI', 'bug-hunter', 'test-first'],
+  // Nothing fits.
+  ['change the tyres on my bike'],
+  ['clean the kitchen before guests arrive'],
+  ['find the cause of a strange noise in my car'],
+  ['draw a portrait of my dog'],
+  ['plan a weekend trip by train'],
+  ['repair the screen of my phone'],
+  ['pick a name for our baby'],
+  ['choose a colour for the living room wall'],
+  ['lose weight before the summer'],
+  ['write a letter to my landlord about the heating'],
+  ['stretch my back after a day at the desk'],
+  ['sell my old car'],
+  ['read a bedtime story to the kids'],
+  ['how long should I boil an egg'],
+  ['get my driving licence'],
+  ['record a song with my band']
+].map(([task, ...right], i) => ({ task, right, heldOut: i % 2 === 1, round: 2 }));
+
+module.exports = { skills, tasks: [...tasks, ...secondRound] };
